@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square" alt="Python 3.13">
   <img src="https://img.shields.io/badge/FastAPI-0.128.0-009688?style=flat-square" alt="FastAPI 0.128.0">
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square" alt="React 18">
-  <img src="https://img.shields.io/badge/Node.js-20-339933?style=flat-square" alt="Node.js 20">
+  <img src="https://img.shields.io/badge/Node.js-24-339933?style=flat-square" alt="Node.js 24">
   <img src="https://img.shields.io/badge/SQLite-003B57?style=flat-square" alt="SQLite">
   <img src="https://img.shields.io/badge/LLM-zero%20calls-111827?style=flat-square" alt="Zero LLM calls">
 </p>
@@ -269,7 +269,7 @@ The following figures were measured by running the full pipeline once against th
 | **Integrations & config** | `httpx` 0.28.1 (GitHub REST API) · `python-dotenv` 1.2.1 |
 | **Deterministic algorithms** | Pure Python standard library (`re`, `math`, `difflib`, `concurrent.futures`, SHA-256) — no ML or LLM packages |
 | **Frontend** | React `^18.3.1` · Vite `^5.2.11` · Tailwind CSS `^4.0.0-alpha.16` with `@tailwindcss/vite` · React Router DOM `^6.23.1` · Axios `^1.7.2` · lucide-react `^0.395.0` · react-markdown `^10.1.0` + remark-gfm `^4.0.1` |
-| **Testing & CI** | pytest 9.0.3 · GitHub Actions workflow (`.github/workflows/ci.yml`) with Python 3.13 and Node.js 20 |
+| **Testing & CI** | pytest 9.0.3 · GitHub Actions workflow (`.github/workflows/ci.yml`) with Python 3.13 and Node.js 24 |
 
 ---
 
@@ -332,7 +332,7 @@ Runtime artifacts such as `*.db`, `*.db-wal`, `*.db-shm`, `logs/`, and `.env` fi
 ### Prerequisites
 
 - **Python** available as `python` (CI uses Python 3.13).
-- **Node.js 20** and `npm` (CI uses Node.js 20).
+- **Node.js 24** and `npm` (CI uses Node.js 24).
 - **Windows one-command launcher only:** `python`, `npm`, and `curl.exe` available on `PATH`.
 
 ### Option A — Windows launcher
@@ -607,8 +607,8 @@ Verified result: build succeeds (Vite reports a >500 kB chunk-size advisory for 
 
 `.github/workflows/ci.yml` runs on pushes and pull requests to `main`:
 
-- **backend-tests**: Python 3.13 → `pip install --no-cache-dir -r requirements.txt` → `python -m compileall -q app agents tests` → `python -m pytest tests/test_accuracy.py tests/test_pipeline_e2e.py tests/test_api.py -v` with `APP_ENV=test` and `TASKPILOT_AUTO_SEED=0`.
-- **frontend-build**: Node.js 20 → `npm ci && npm run build` in `frontend/`.
+- **backend-tests**: Python 3.13 → `pip install -r requirements.txt` → `python -m compileall -q app agents tests` → `python -m pytest tests/test_accuracy.py tests/test_pipeline_e2e.py tests/test_api.py -v` with `APP_ENV=test` and `TASKPILOT_AUTO_SEED=0`.
+- **frontend-build**: Node.js 24 → `npm ci && npm run build` in `frontend/`.
 
 ---
 
