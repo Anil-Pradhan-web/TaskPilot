@@ -1,4 +1,4 @@
-import { Star, LayoutGrid, Clock, Sparkles } from 'lucide-react';
+import { Star, LayoutGrid, Clock } from 'lucide-react';
 import TimeSlot from './TimeSlot';
 import EmptyState from '../common/EmptyState';
 

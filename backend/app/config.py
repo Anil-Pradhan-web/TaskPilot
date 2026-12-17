@@ -23,19 +23,33 @@ else:
     DATABASE_URL = db_env or "sqlite:///./taskpilot.db"
     DATA_DIR = os.getenv("DATA_DIR", os.path.join(BASE_DIR, "data"))
 
+
+def _parse_cors_origins() -> list[str]:
+    raw = os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://127.0.0.1:3000",
+    ).strip()
+    if raw == "*":
+        return ["*"]
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
 class Settings:
+    APP_ENV: str = os.getenv("APP_ENV", "development").strip().lower()
     IS_SERVERLESS: bool = IS_SERVERLESS
-    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-    GROQ_MODEL_FAST: str = os.getenv("GROQ_MODEL_FAST", "llama-3.1-8b-instant")
-    GROQ_MODEL_REASONING: str = os.getenv("GROQ_MODEL_REASONING", "llama-3.3-70b-versatile")
-    NVIDIA_API_KEY: str = os.getenv("NVIDIA_API_KEY", "")
-    NVIDIA_BASE_URL: str = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
-    NVIDIA_MODEL_FAST: str = os.getenv("NVIDIA_MODEL_FAST", "nvidia/nemotron-3.5-lightning-30b-a3b")
-    NVIDIA_MODEL_REASONING: str = os.getenv("NVIDIA_MODEL_REASONING", "nvidia/nemotron-3-super-120b-a12b")
+
+    # Security & Rate Limits
+    CORS_ORIGINS: list[str] = _parse_cors_origins()
+    API_KEY: str = os.getenv("TASKPILOT_API_KEY", "").strip()
+    RATE_LIMIT_CHAT_PER_MIN: int = int(os.getenv("RATE_LIMIT_CHAT_PER_MIN", "30"))
+    RATE_LIMIT_PIPELINE_PER_MIN: int = int(os.getenv("RATE_LIMIT_PIPELINE_PER_MIN", "10"))
+
     DATABASE_URL: str = DATABASE_URL
     DATA_DIR: str = DATA_DIR
 
+
 settings = Settings()
+
 
 def ensure_data_seeded():
     source_dir = os.path.join(BASE_DIR, "data")
@@ -51,5 +65,6 @@ def ensure_data_seeded():
                         shutil.copy2(src_file, dst_file)
         except Exception:
             pass
+
 
 ensure_data_seeded()

@@ -5,17 +5,23 @@ import {
   Search, Bell, Sun, Moon,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
-import { getApiErrorMessage, runPipeline, getLatestPipelineRun, getTasks, getPlan } from '../../services/api';
+import {
+  getApiErrorMessage,
+  runPipeline,
+  getLatestPipelineRun,
+  getTasks,
+  getRankedTasks,
+  getPlan,
+  getPlansList,
+} from '../../services/api';
 
 const PAGE_TITLES = {
   '/':         'Command Center',
   '/tasks':    'Task Directory',
-  '/quality':  'Quality Assurance',
-  '/priority': 'Leaderboard',
-  '/planner':  'AI Planner',
-  '/chat':     'Copilot Chat',
-  '/settings': 'System Settings',
-  '/support':  'Help & Support',
+  '/quality':  'Task Health',
+  '/priority': 'Priority Queue',
+  '/planner':  'Daily Planner',
+  '/chat':     'Incident Desk',
 };
 
 export default function Header({ onMenuClick }) {
@@ -45,38 +51,38 @@ export default function Header({ onMenuClick }) {
 
   const loadNotifications = async () => {
     let tasksList = [];
+    let rankedList = [];
     let runInfo = null;
 
-    try {
-      const tasksRes = await getTasks();
-      tasksList = tasksRes.data || [];
-    } catch (err) {
-      console.error('Header failed to fetch tasks:', err);
-    }
+    const [tasksRes, rankedRes, runRes] = await Promise.allSettled([
+      getTasks(),
+      getRankedTasks(),
+      getLatestPipelineRun(),
+    ]);
 
-    try {
-      const runRes = await getLatestPipelineRun();
-      runInfo = runRes.data || null;
-    } catch (err) {
-      console.error('Header failed to fetch latest run:', err);
-    }
+    if (tasksRes.status === 'fulfilled') tasksList = tasksRes.value.data || [];
+    if (rankedRes.status === 'fulfilled') rankedList = rankedRes.value.data || [];
+    if (runRes.status === 'fulfilled') runInfo = runRes.value.data || null;
 
     const list = [];
 
     // 1. Pipeline Status notification
     if (runInfo?.latest_run) {
+      const runStatus = runInfo.latest_run.status;
+      const isSuccess = runStatus === 'completed';
+      const isRunning = runStatus === 'running';
       list.push({
         id: 'pipeline',
-        type: runInfo.latest_run.status === 'completed' ? 'success' : 'error',
-        title: `Pipeline ${runInfo.latest_run.status === 'completed' ? 'Completed' : 'Failed'}`,
+        type: isSuccess ? 'success' : isRunning ? 'upcoming' : 'error',
+        title: `Pipeline ${isSuccess ? 'Completed' : isRunning ? 'Running' : 'Failed'}`,
         desc: `Run ID: ${(runInfo.latest_run.run_id || runInfo.latest_run.id || '').substring(0, 8)}`,
       });
     }
 
-    // 2. Overload warnings (tasks per assignee count > 5)
+    // 2. Overload warnings (active tasks per assignee count > 5)
     const assigneeCounts = {};
     tasksList.forEach(t => {
-      if (t.assignee && t.status !== 'completed') {
+      if (t.assignee && t.status !== 'completed' && t.status !== 'done') {
         assigneeCounts[t.assignee] = (assigneeCounts[t.assignee] || 0) + 1;
       }
     });
@@ -109,11 +115,22 @@ export default function Header({ onMenuClick }) {
       return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
     };
 
-    // 4. Next Upcoming Task from today's plan
+    // 4. Next Upcoming Task from today's plan (or latest scheduled date)
     let todayPlan = null;
     try {
       const planRes = await getPlan(getTodayStr());
-      todayPlan = planRes.data || null;
+      if (planRes.data && !planRes.data.not_found) {
+        todayPlan = planRes.data;
+      } else {
+        const plansListRes = await getPlansList();
+        const dates = (plansListRes.data || []).slice().sort();
+        if (dates.length > 0) {
+          const latestRes = await getPlan(dates[dates.length - 1]);
+          if (latestRes.data && !latestRes.data.not_found) {
+            todayPlan = latestRes.data;
+          }
+        }
+      }
     } catch (err) {
       // Fallback silent
     }
@@ -147,7 +164,7 @@ export default function Header({ onMenuClick }) {
           list.push({
             id: `next-task-${nextSlot.task_id}`,
             type: 'upcoming',
-            title: `Next Scheduled Task Today`,
+            title: `Next Scheduled Task (${todayPlan.plan_date})`,
             desc: `[${nextSlot.start_time}] ${nextSlot.title}`,
           });
           foundUpcoming = true;
@@ -163,7 +180,7 @@ export default function Header({ onMenuClick }) {
             list.push({
               id: `next-task-${ongoingSlots[0].task_id}`,
               type: 'upcoming',
-              title: `Current Active Task`,
+              title: `Current Active Task (${todayPlan.plan_date})`,
               desc: `[${ongoingSlots[0].start_time} - ${ongoingSlots[0].end_time}] ${ongoingSlots[0].title}`,
             });
             foundUpcoming = true;
@@ -172,21 +189,27 @@ export default function Header({ onMenuClick }) {
       }
     }
 
-    if (!foundUpcoming && tasksList.length > 0) {
-      const pendingTasks = [...tasksList]
-        .filter(t => t.status !== 'completed' && t.status !== 'done')
-        .sort((a, b) => {
-          const scoreA = a.priority_score || (a.urgency === 'critical' ? 9.0 : a.urgency === 'high' ? 7.5 : 5.0);
-          const scoreB = b.priority_score || (b.urgency === 'critical' ? 9.0 : b.urgency === 'high' ? 7.5 : 5.0);
-          return scoreB - scoreA;
-        });
-      if (pendingTasks.length > 0) {
+    if (!foundUpcoming) {
+      const activeRanked = rankedList.filter(
+        (r) => r.status !== 'completed' && r.status !== 'done'
+      );
+      if (activeRanked.length > 0) {
         list.push({
-          id: `next-priority-task-${pendingTasks[0].id}`,
+          id: `next-priority-task-${activeRanked[0].task_id || activeRanked[0].id}`,
           type: 'upcoming',
-          title: `Next Priority Backlog Task`,
-          desc: pendingTasks[0].title,
+          title: `Top Ranked Backlog Task (#${activeRanked[0].rank || 1})`,
+          desc: `${activeRanked[0].title} (${activeRanked[0].overall_score}/10)`,
         });
+      } else if (tasksList.length > 0) {
+        const pendingTasks = tasksList.filter(t => t.status !== 'completed' && t.status !== 'done');
+        if (pendingTasks.length > 0) {
+          list.push({
+            id: `next-priority-task-${pendingTasks[0].id}`,
+            type: 'upcoming',
+            title: `Next Open Backlog Task`,
+            desc: pendingTasks[0].title,
+          });
+        }
       }
     }
 
@@ -287,7 +310,7 @@ export default function Header({ onMenuClick }) {
 
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-mono text-[10px] tracking-wider uppercase text-slate-500 hidden sm:block">
-              OPS_CENTER
+              WORKSPACE
             </span>
             <span className="hidden sm:block text-slate-600 text-xs">/</span>
             <span className="text-sm font-semibold text-white tracking-tight truncate">
@@ -305,7 +328,7 @@ export default function Header({ onMenuClick }) {
                   isPipelineRunning ? 'bg-cyan-400 animate-ping' : 'bg-emerald-400'
                 }`}
               />
-              {isPipelineRunning ? 'Orchestrating' : 'Nominal'}
+              {isPipelineRunning ? 'Syncing' : 'Ready'}
             </span>
           </div>
         </div>
@@ -320,7 +343,7 @@ export default function Header({ onMenuClick }) {
             type="text"
             value={searchVal}
             onChange={(e) => setSearchVal(e.target.value)}
-            placeholder="Search tasks, agents, signals..."
+            placeholder="Search tasks, assignees, or channels..."
             className="w-full bg-transparent border-0 outline-none text-xs text-slate-200 placeholder:text-slate-500"
           />
           <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.2 text-[9px] font-mono text-slate-400 bg-slate-800 border border-slate-700 rounded">
@@ -364,7 +387,7 @@ export default function Header({ onMenuClick }) {
             <button
               onClick={() => setShowNotifications(!showNotifications)}
               className="relative p-2 rounded-md bg-[#0f172a] border border-[#1e293b] text-slate-300 hover:text-white hover:border-slate-700 transition-colors"
-              title="System Alerts & Telemetry"
+              title="Workspace Alerts"
             >
               <Bell className="h-4 w-4" />
               {notifications.length > 0 && (
@@ -381,7 +404,7 @@ export default function Header({ onMenuClick }) {
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(0,210,255,0.8)]" />
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-200 font-mono">
-                      Signals & Alerts
+                      Workspace Alerts
                     </span>
                   </div>
                   <span className="text-[10px] font-mono text-cyan-400 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800/40">
@@ -392,7 +415,7 @@ export default function Header({ onMenuClick }) {
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                   {notifications.length === 0 ? (
                     <p className="text-xs text-slate-500 text-center py-6 font-mono">
-                      All telemetry nominal. Zero alerts.
+                      All clear. No active alerts.
                     </p>
                   ) : (
                     notifications.map((n) => {
@@ -442,13 +465,13 @@ export default function Header({ onMenuClick }) {
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-white" />
                 <span className="font-mono text-[11px] uppercase tracking-wider">
-                  Orchestrating...
+                  Syncing...
                 </span>
               </>
             ) : (
               <>
                 <Play className="h-3 w-3 fill-white text-white" />
-                <span>Run Pipeline</span>
+                <span>Sync Tasks</span>
               </>
             )}
           </button>

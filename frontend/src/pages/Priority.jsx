@@ -41,14 +41,14 @@ export default function Priority() {
             <div className="flex items-center gap-2 mb-1">
               <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]" />
               <span className="font-mono text-[10px] tracking-widest uppercase text-rose-400 font-semibold">
-                TRIAGE_ALGORITHM // LEADERBOARD
+                PRIORITY RANKING
               </span>
             </div>
             <h1 className="text-2xl font-bold text-white tracking-tight">
-              Priority Leaderboard
+              Priority Queue
             </h1>
             <p className="text-xs text-slate-400 mt-1 max-w-lg">
-              Multi-dimensional triage weighting deadline urgency, engineering complexity, stakeholder impact, and bandwidth.
+              Ranked backlog balancing urgency, deadlines, blockers, business impact, and team capacity.
             </p>
           </div>
 
@@ -80,7 +80,7 @@ export default function Priority() {
               {/* System health score */}
               <div className="shrink-0">
                 <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400 font-medium mb-1">
-                  SYSTEM TRIAGE INDEX
+                  AVERAGE URGENCY SCORE
                 </p>
                 <div className="flex items-baseline gap-1">
                   <span className="text-3xl font-bold text-white font-mono tabular-nums">
@@ -143,7 +143,7 @@ export default function Priority() {
                 {tasks.length > 0 && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-mono font-semibold bg-cyan-950/60 text-cyan-300 border border-cyan-800/40">
                     <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-                    TRIAGE NOMINAL
+                    QUEUE UPDATED
                   </span>
                 )}
               </div>

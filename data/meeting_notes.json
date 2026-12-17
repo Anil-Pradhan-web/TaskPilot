@@ -8,11 +8,11 @@
     "attendees": ["user-001", "user-002", "user-003", "user-004", "user-005"],
     "organizer": "user-002",
     "note_taker": "user-004",
-    "summary": "Daily standup covering critical items and blockers across the backend team.",
+    "summary": "Daily standup covering OAuth rollout, payment vendor blocker, API latency, and security fixes for the backend team.",
     "discussion_points": [
-      "OAuth PR #212 needs final review — Rahul to review today",
-      "Payment integration still blocked on Razorpay credentials",
-      "API latency fix deployed to staging, monitoring results",
+      "OAuth PR #212 needs final review - Rahul to review today",
+      "Razorpay integration is blocked on production API credentials",
+      "API latency fix deployed to staging; monitoring results",
       "XSS vulnerability patch ready for security review",
       "Password reset PR approved, pending merge"
     ],
@@ -20,31 +20,31 @@
       {
         "description": "Review and approve OAuth PR #212",
         "assignee": "user-002",
-        "due_date": "2026-07-13",
+        "due_date": "2026-07-14",
         "status": "pending"
       },
       {
         "description": "Escalate Razorpay credentials with vendor account manager",
         "assignee": "user-001",
-        "due_date": "2026-07-13",
+        "due_date": "2026-07-14",
         "status": "pending"
       },
       {
         "description": "Monitor API latency in staging for 24 hours before production deploy",
         "assignee": "user-002",
-        "due_date": "2026-07-14",
+        "due_date": "2026-07-15",
         "status": "pending"
       },
       {
         "description": "Add rate limiting tests for OAuth endpoints",
         "assignee": "user-004",
-        "due_date": "2026-07-14",
+        "due_date": "2026-07-15",
         "status": "pending"
       }
     ],
     "decisions": [
-      "Will deploy API latency fix to production on June 18 if staging is stable",
-      "Payment integration due date extended to June 22 due to vendor blocker"
+      "API latency fix will deploy to production on 2026-07-16 if staging remains stable for 24 hours",
+      "Payment integration due date extended to 2026-07-22 due to vendor blocker"
     ],
     "linked_jira": ["jira-001", "jira-004", "jira-022", "jira-025"],
     "linked_incidents": ["inc-007"]
@@ -58,12 +58,12 @@
     "attendees": ["user-006", "user-007", "user-008", "user-009"],
     "organizer": "user-006",
     "note_taker": "user-008",
-    "summary": "Frontend team standup covering dashboard analytics, dark mode, and accessibility work.",
+    "summary": "Frontend team standup covering admin dashboard analytics, dark mode, accessibility, and design system work.",
     "discussion_points": [
       "Admin analytics dashboard ready for integration testing",
       "Dark mode implementation progressing well",
       "iOS Safari layout issues reported by QA",
-      "Accessibility improvements PR ready for review",
+      "Accessibility improvements PR #181 ready for review",
       "Design system v2.0 color token migration planned"
     ],
     "action_items": [
@@ -76,7 +76,7 @@
       {
         "description": "Review accessibility PR #181",
         "assignee": "user-006",
-        "due_date": "2026-07-13",
+        "due_date": "2026-07-14",
         "status": "pending"
       },
       {
@@ -99,10 +99,10 @@
       }
     ],
     "decisions": [
-      "Design system v2.0 migration will be completed by end of next week",
-      "iOS Safari issues will be investigated as part of the dark mode PR"
+      "Design system v2.0 migration will be completed by 2026-07-17",
+      "iOS Safari layout issues will be fixed as part of the dark mode PR"
     ],
-    "linked_jira": [],
+    "linked_jira": ["jira-018"],
     "linked_incidents": []
   },
   {
@@ -114,26 +114,26 @@
     "attendees": ["user-010", "user-011", "user-012", "user-013"],
     "organizer": "user-010",
     "note_taker": "user-012",
-    "summary": "Platform team standup covering production issues, infrastructure, and email notification service.",
+    "summary": "Platform team standup covering production incidents, SSL renewal, Kubernetes, and email notification infrastructure.",
     "discussion_points": [
-      "DB connection leak fix in staging — monitoring results positive",
+      "DB connection leak fix deployed to staging - monitoring results positive",
       "Kubernetes deployment fix ready for review",
-      "Image processing memory leak still blocked on production access",
-      "SSL certificates need renewal before June 20",
+      "Image processing memory leak is blocked on production access",
+      "SSL certificates expire on 2026-07-20 and need renewal",
       "Email delivery rate dropped to 82%",
-      "Terraform cost optimization PR ready"
+      "Terraform cost optimization PR ready for review"
     ],
     "action_items": [
       {
-        "description": "Grant Sneha production access for image-processing namespace",
+        "description": "Grant Sneha production access for the image-processing namespace",
         "assignee": "user-013",
-        "due_date": "2026-07-13",
+        "due_date": "2026-07-14",
         "status": "pending"
       },
       {
         "description": "Deploy DB connection leak fix to production after 24hr staging monitor",
         "assignee": "user-013",
-        "due_date": "2026-07-14",
+        "due_date": "2026-07-15",
         "status": "pending"
       },
       {
@@ -149,23 +149,60 @@
         "status": "pending"
       },
       {
-        "description": "Set up Kafka topics for email notification service",
-        "assignee": "user-011",
-        "due_date": "2026-07-14",
-        "status": "pending"
-      },
-      {
-        "description": "Update Grafana dashboards with new Prometheus data source",
+        "description": "Set up Kafka topics for the email notification service",
         "assignee": "user-011",
         "due_date": "2026-07-15",
         "status": "pending"
       }
     ],
     "decisions": [
-      "SSL certificate deployment will be done during low-traffic window (10 PM IST)",
-      "Will use Option B (Go WebSocket server) for production real-time notifications"
+      "SSL certificate deployment will run during the low-traffic window at 22:00 IST on 2026-07-15",
+      "Kafka will replace the cron-based email queue once topics are provisioned"
     ],
     "linked_jira": ["jira-010", "jira-015", "jira-016"],
     "linked_incidents": ["inc-003", "inc-005"]
+  },
+  {
+    "id": "meet-004",
+    "title": "Sprint 24 Planning",
+    "date": "2026-07-13",
+    "start_time": "11:00",
+    "end_time": "12:00",
+    "attendees": ["user-001", "user-002", "user-006", "user-010", "user-014", "user-016", "user-017"],
+    "organizer": "user-016",
+    "note_taker": "user-017",
+    "summary": "Sprint 24 planning session focused on the OAuth rollout, SSL renewal, admin analytics, and the Q3 roadmap review.",
+    "discussion_points": [
+      "Sprint 24 focus: OAuth rollout, SSL renewal, and admin analytics",
+      "Acme Corp reported P0 mobile login failures - backend investigating",
+      "Q3 roadmap review scheduled for 2026-07-16",
+      "GlobalTech signed the SSO contract and wants a kickoff this week"
+    ],
+    "action_items": [
+      {
+        "description": "Confirm Sprint 24 scope with stakeholders",
+        "assignee": "user-016",
+        "due_date": "2026-07-14",
+        "status": "pending"
+      },
+      {
+        "description": "Prepare QA regression checklist for OAuth login flow",
+        "assignee": "user-014",
+        "due_date": "2026-07-15",
+        "status": "pending"
+      },
+      {
+        "description": "Draft WebSocket architecture proposal for real-time notifications",
+        "assignee": "user-010",
+        "due_date": "2026-07-15",
+        "status": "pending"
+      }
+    ],
+    "decisions": [
+      "Sprint 24 runs from 2026-07-13 to 2026-07-24",
+      "Q3 roadmap review is confirmed for 2026-07-16"
+    ],
+    "linked_jira": ["jira-001", "jira-004", "jira-030"],
+    "linked_incidents": ["inc-001"]
   }
 ]

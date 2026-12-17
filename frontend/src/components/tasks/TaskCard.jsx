@@ -1,4 +1,4 @@
-import { Tag, Layers, GitMerge, EyeOff } from 'lucide-react';
+import { Layers, GitMerge, EyeOff } from 'lucide-react';
 
 const STATUS_CONFIG = {
   done:        { label: 'DONE',        color: '#34d399', bg: 'rgba(16,185,129,0.1)',  border: 'rgba(16,185,129,0.3)' },

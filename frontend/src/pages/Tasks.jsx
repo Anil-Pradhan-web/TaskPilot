@@ -72,7 +72,7 @@ export default function Tasks() {
     document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  if (loading) return <LoadingSpinner label="Acquiring system task indexes..." />;
+  if (loading) return <LoadingSpinner label="Loading workspace tasks..." />;
   if (error)   return <ErrorMessage message={error} onRetry={loadTasks} />;
 
   return (
@@ -84,14 +84,14 @@ export default function Tasks() {
             <div className="flex items-center gap-2 mb-1">
               <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(0,210,255,0.8)]" />
               <span className="font-mono text-[10px] tracking-widest uppercase text-cyan-400 font-semibold">
-                TASK_INDEX // REPOSITORY
+                TASK DIRECTORY
               </span>
             </div>
             <h1 className="text-2xl font-bold text-white tracking-tight">
               Task Directory
             </h1>
             <p className="text-xs text-slate-400 mt-1 max-w-lg leading-relaxed">
-              Filter, inspect, and trace parsed engineering tasks fused from Jira, GitHub, Slack, and Email.
+              Filter, inspect, and manage tasks gathered across GitHub, Slack, Email, Calendar, and Meetings.
             </p>
           </div>
 
@@ -154,7 +154,12 @@ export default function Tasks() {
 
       {/* Task Detail Modal Pop-up */}
       {selectedTask && (
-        <TaskDetail task={selectedTask} tasks={tasks} onClose={() => setSelectedTask(null)} />
+        <TaskDetail
+          task={selectedTask}
+          tasks={tasks}
+          onClose={() => setSelectedTask(null)}
+          onTaskUpdated={loadTasks}
+        />
       )}
     </>
   );

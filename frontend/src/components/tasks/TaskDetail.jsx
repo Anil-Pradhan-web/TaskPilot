@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, User, Tag, Shield, Layers, HelpCircle, GitMerge, EyeOff, BarChart3, Link2 } from 'lucide-react';
-import { getTaskDetail, getApiErrorMessage } from '../../services/api';
+import { getTaskDetail, updateTaskStatus, getApiErrorMessage } from '../../services/api';
 import LoadingSpinner from '../common/LoadingSpinner';
 import ErrorMessage from '../common/ErrorMessage';
 
-export default function TaskDetail({ task, tasks = [], onClose }) {
+export default function TaskDetail({ task, tasks = [], onClose, onTaskUpdated }) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [savingStatus, setSavingStatus] = useState(false);
   const [error, setError] = useState(null);
 
   const taskId = task.master_task_id || task.task_id || task.id;
@@ -36,8 +37,27 @@ export default function TaskDetail({ task, tasks = [], onClose }) {
   const quality = data.quality;
   const priority = data.priority;
 
+  const handleStatusChange = async (e) => {
+    const newStatus = e.target.value;
+    setSavingStatus(true);
+    setError(null);
+    try {
+      await updateTaskStatus(taskId, newStatus);
+      setDetail((prev) => ({ ...(prev || task), status: newStatus }));
+      if (onTaskUpdated) {
+        await onTaskUpdated();
+      }
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
   // Compute workload for assignee (count active status tasks)
-  const assigneeTasksCount = data.assignee ? tasks.filter(t => t.assignee === data.assignee && t.status !== 'completed').length : 0;
+  const assigneeTasksCount = data.assignee
+    ? tasks.filter((t) => t.assignee === data.assignee && t.status !== 'completed' && t.status !== 'done').length
+    : 0;
 
   return createPortal(
     <div 
@@ -55,7 +75,7 @@ export default function TaskDetail({ task, tasks = [], onClose }) {
                 <Layers className="h-3.5 w-3.5 text-cyan-400" />
               </div>
               <h2 className="font-mono text-[10px] font-bold uppercase tracking-widest text-cyan-400">
-                TASK_TELEMETRY // INSPECTOR
+                TASK DETAILS
               </h2>
             </div>
             <button
@@ -67,7 +87,7 @@ export default function TaskDetail({ task, tasks = [], onClose }) {
             </button>
           </div>
 
-          {loading && <LoadingSpinner label="Querying pipeline datastore..." />}
+          {loading && <LoadingSpinner label="Loading task details..." />}
           {error && <ErrorMessage message={error} onRetry={loadDetail} />}
 
           {!loading && !error && (
@@ -107,11 +127,24 @@ export default function TaskDetail({ task, tasks = [], onClose }) {
                 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded bg-[#090d16] border border-[#1e293b] p-2.5">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono font-medium text-slate-400">
-                      <Shield className="h-3.5 w-3.5 text-cyan-400" />
-                      <span>Status</span>
+                    <div className="flex items-center justify-between text-[10px] font-mono font-medium text-slate-400">
+                      <span className="flex items-center gap-1.5">
+                        <Shield className="h-3.5 w-3.5 text-cyan-400" />
+                        <span>Status</span>
+                      </span>
+                      {savingStatus && <span className="text-[9px] text-cyan-400">SAVING...</span>}
                     </div>
-                    <dd className="mt-1 text-xs font-semibold text-white capitalize">{data.status || 'todo'}</dd>
+                    <select
+                      value={data.status || 'open'}
+                      onChange={handleStatusChange}
+                      disabled={savingStatus}
+                      className="mt-1 w-full rounded bg-[#0f172a] border border-[#1e293b] focus:border-cyan-400 px-2 py-1 text-xs font-semibold text-white outline-none cursor-pointer"
+                    >
+                      <option value="open">Open</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="blocked">Blocked</option>
+                      <option value="done">Done</option>
+                    </select>
                   </div>
 
                   <div className="rounded bg-[#090d16] border border-[#1e293b] p-2.5">
@@ -119,7 +152,7 @@ export default function TaskDetail({ task, tasks = [], onClose }) {
                       <Layers className="h-3.5 w-3.5 text-cyan-400" />
                       <span>Type</span>
                     </div>
-                    <dd className="mt-1 text-xs font-semibold text-white capitalize">{data.type || '—'}</dd>
+                    <dd className="mt-1 text-xs font-semibold text-white capitalize">{data.type || data.task_type || '—'}</dd>
                   </div>
 
                   <div className="rounded bg-[#090d16] border border-[#1e293b] p-2.5">
@@ -127,7 +160,9 @@ export default function TaskDetail({ task, tasks = [], onClose }) {
                       <Tag className="h-3.5 w-3.5 text-cyan-400" />
                       <span>Source Stream</span>
                     </div>
-                    <dd className="mt-1 text-xs font-semibold text-white uppercase">{platforms.join(' + ') || data.source || 'manual'}</dd>
+                    <dd className="mt-1 text-xs font-semibold text-white uppercase">
+                      {platforms.join(' + ') || (data.sources || []).join(' + ') || data.source || 'manual'}
+                    </dd>
                   </div>
 
                   <div className="rounded bg-[#090d16] border border-[#1e293b] p-2.5">
@@ -151,7 +186,7 @@ export default function TaskDetail({ task, tasks = [], onClose }) {
                   <div className="rounded bg-cyan-950/20 border border-cyan-800/30 p-3">
                     <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-400">
                       <HelpCircle className="h-3.5 w-3.5" />
-                      Agent Summary
+                      Summary
                     </div>
                     <p className="mt-1 text-xs leading-relaxed text-slate-300">{data.agent_summary}</p>
                   </div>

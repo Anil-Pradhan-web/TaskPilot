@@ -86,14 +86,30 @@ export default function RecentActivity({ tasks = [] }) {
           {/* Rows */}
           <div className="divide-y divide-[#1e293b]/60">
             {recent.map((task, idx) => {
-              const sourceLabel = (task.source || 'manual').toLowerCase();
+              const sourceLabel = (
+                task.source_platforms?.[0] ||
+                task.sources?.[0] ||
+                task.source ||
+                'manual'
+              ).toLowerCase();
               const sourceStyle = SOURCE_TAGS[sourceLabel] || {
                 bg: 'rgba(255,255,255,0.04)',
                 color: '#cbd5e1',
                 border: 'rgba(255,255,255,0.08)',
               };
-              const statusKey = (task.status || 'new').toLowerCase();
+              const statusKey = (task.status || 'open').toLowerCase();
               const isDone = statusKey === 'completed' || statusKey === 'done';
+              const isBlocked = statusKey === 'blocked';
+              const statusBadgeClass = isDone
+                ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/40'
+                : isBlocked
+                  ? 'bg-rose-950/60 text-rose-400 border border-rose-800/40'
+                  : 'bg-cyan-950/60 text-cyan-400 border border-cyan-800/40';
+              const statusLabel = isDone
+                ? 'DONE'
+                : statusKey === 'in_progress'
+                  ? 'IN PROGRESS'
+                  : statusKey.toUpperCase();
 
               return (
                 <div
@@ -114,7 +130,7 @@ export default function RecentActivity({ tasks = [] }) {
                         {task.title || `Task #${task.id}`}
                       </p>
                       <p className="font-mono text-[9px] text-slate-400 uppercase tracking-wider">
-                        {task.type || sourceLabel}
+                        {task.task_type || task.type || sourceLabel}
                       </p>
                     </div>
                   </div>
@@ -122,13 +138,9 @@ export default function RecentActivity({ tasks = [] }) {
                   {/* Status chip */}
                   <div>
                     <span
-                      className={`inline-flex items-center px-2 py-0.2 rounded text-[9px] font-mono tracking-wider uppercase font-semibold ${
-                        isDone
-                          ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-800/40'
-                          : 'bg-cyan-950/60 text-cyan-400 border border-cyan-800/40'
-                      }`}
+                      className={`inline-flex items-center px-2 py-0.2 rounded text-[9px] font-mono tracking-wider uppercase font-semibold ${statusBadgeClass}`}
                     >
-                      {isDone ? 'COMPLETED' : 'ACTIVE'}
+                      {statusLabel}
                     </span>
                   </div>
 

@@ -1,9 +1,8 @@
-import re
 import logging
+import re
 
 logger = logging.getLogger("taskpilot.task_validator")
 
-# Noise titles that extraction sometimes produces
 NOISE_PATTERNS = (
     r"^untitled",
     r"^test$",
@@ -18,78 +17,57 @@ NOISE_PATTERNS = (
     r"^reminder$",
 )
 
-# Minimum title length to be considered a real task
 MIN_TITLE_LENGTH = 10
-
-# Maximum title length (LLM sometimes generates very long titles)
 MAX_TITLE_LENGTH = 200
-
-# Valid urgency values
 VALID_URGENCY = {"low", "medium", "high", "critical"}
-
-# Duplicate detection within same extraction batch
-_seen_titles: set = set()
+VALID_STATUS = {"open", "in_progress", "blocked", "done"}
 
 
 class TaskValidator:
-    """Post-processing validation layer for extracted tasks.
-
-    Filters out noise, normalizes fields, and prevents duplicates
-    within the same extraction batch.
-    """
+    """Post-processing validation layer for extracted tasks."""
 
     def __init__(self):
-        self._seen_titles = set()
+        self._seen_titles: set[str] = set()
         self.stats = {"total": 0, "passed": 0, "filtered": 0, "reasons": {}}
 
     def reset(self):
-        """Reset seen titles between pipeline runs."""
         self._seen_titles.clear()
         self.stats = {"total": 0, "passed": 0, "filtered": 0, "reasons": {}}
 
     def validate(self, task: dict, source: str) -> dict | None:
-        """Validate and normalize a single extracted task.
-
-        Returns the cleaned task dict if valid, or None if it should be filtered out.
-        """
         self.stats["total"] += 1
         title = (task.get("title") or "").strip()
 
-        # --- Filter: too short ---
         if len(title) < MIN_TITLE_LENGTH:
             self._record_filter("title_too_short")
             return None
 
-        # --- Filter: too long ---
         if len(title) > MAX_TITLE_LENGTH:
-            task["title"] = title[:MAX_TITLE_LENGTH]
+            title = title[:MAX_TITLE_LENGTH]
+        task["title"] = title
 
-        # --- Filter: noise patterns ---
         title_lower = title.lower()
         if any(re.match(p, title_lower) for p in NOISE_PATTERNS):
             self._record_filter("noise_pattern")
             return None
 
-        # --- Filter: pure punctuation/symbols ---
         cleaned = re.sub(r"[^a-zA-Z0-9]", "", title)
         if len(cleaned) < 5:
             self._record_filter("no_alphanumeric_content")
             return None
 
-        # --- Filter: duplicate within same batch ---
         title_key = re.sub(r"\W+", " ", title_lower).strip()
         if title_key in self._seen_titles:
             self._record_filter("duplicate_in_batch")
             return None
         self._seen_titles.add(title_key)
 
-        # --- Normalize urgency ---
         urgency = (task.get("urgency") or "medium").lower().strip()
-        if urgency not in VALID_URGENCY:
-            urgency = "medium"
-        task["urgency"] = urgency
+        task["urgency"] = urgency if urgency in VALID_URGENCY else "medium"
 
-        # --- Normalize confidence ---
+        status = (task.get("status") or "open").lower().strip()
+        task["status"] = status if status in VALID_STATUS else "open"
+
         confidence = task.get("confidence")
         if confidence is None:
             confidence = 0.7
@@ -97,14 +75,18 @@ class TaskValidator:
             confidence = float(confidence)
         except (ValueError, TypeError):
             confidence = 0.7
-        confidence = max(0.0, min(1.0, confidence))
-        task["confidence"] = confidence
+        task["confidence"] = max(0.0, min(1.0, confidence))
 
-        # --- Ensure description exists ---
+        estimated_hours = task.get("estimated_hours")
+        try:
+            estimated_hours = float(estimated_hours) if estimated_hours is not None else 1.0
+        except (ValueError, TypeError):
+            estimated_hours = 1.0
+        task["estimated_hours"] = round(max(0.25, min(40.0, estimated_hours)), 2)
+
         if not task.get("description"):
             task["description"] = title
 
-        # --- Normalize assignee ---
         assignee = task.get("assignee")
         if assignee and isinstance(assignee, str):
             assignee = assignee.strip()
@@ -112,7 +94,6 @@ class TaskValidator:
                 assignee = None
         task["assignee"] = assignee
 
-        # --- Normalize deadline ---
         deadline = task.get("deadline")
         if deadline and isinstance(deadline, str):
             deadline = deadline.strip()
@@ -120,11 +101,13 @@ class TaskValidator:
                 deadline = None
         task["deadline"] = deadline
 
+        refs = task.get("artifact_refs") or []
+        task["artifact_refs"] = [str(r) for r in refs if r]
+
         self.stats["passed"] += 1
         return task
 
     def validate_batch(self, tasks: list[dict], source: str) -> list[dict]:
-        """Validate a batch of tasks, filtering out invalid ones."""
         validated = []
         for task in tasks:
             result = self.validate(task, source)

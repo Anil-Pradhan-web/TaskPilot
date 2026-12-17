@@ -6,68 +6,67 @@ from app.models.task import MasterTask
 
 
 class QualityService:
+    """Stage 4 service: deterministic task quality linting & actionability audit."""
+
     def __init__(self, db):
         self.db = db
         self.agent = QualityAgent()
 
-    def evaluate_all(self):
-        self.db.query(QualityReport).delete()
+    def evaluate_all(self, commit: bool = True):
+        self.db.query(QualityReport).delete(synchronize_session=False)
+        self.db.flush()
         tasks = self.db.query(MasterTask).all()
-        
-        from concurrent.futures import ThreadPoolExecutor
-
-        def eval_task(task):
-            is_critical = (task.urgency == "critical")
-            result = self.agent.evaluate(
-                task.title,
-                task.description or "",
-                task.task_type or "",
-                task.assignee or "",
-                task.deadline or "",
-                is_critical=is_critical,
-            )
-            return task, result
-
-        if tasks:
-            with ThreadPoolExecutor(max_workers=4) as executor:
-                eval_results = list(executor.map(eval_task, tasks))
-        else:
-            eval_results = []
 
         reports = []
         actionable = 0
         needs_info = 0
-        total_score = 0
+        blocked = 0
+        total_score = 0.0
 
-        for task, result in eval_results:
+        for task in tasks:
+            result = self.agent.evaluate(
+                title=task.title,
+                description=task.description or "",
+                task_type=task.task_type or "",
+                assignee=task.assignee or "",
+                deadline=task.deadline or "",
+                urgency=task.urgency or "medium",
+                status=task.status or "open",
+            )
             report = QualityReport(
                 id=str(uuid.uuid4()),
                 master_task_id=task.id,
-                overall_score=result.get("overall_score", 50),
-                clear_title_score=result.get("clear_title"),
-                reproduction_steps_score=result.get("reproduction_steps"),
-                error_logs_score=result.get("error_logs"),
-                environment_score=result.get("environment"),
-                expected_behavior_score=result.get("expected_behavior"),
-                severity_score=result.get("severity"),
-                assignee_score=result.get("assignee"),
-                missing_info=result.get("missing_info", []),
-                clarification_questions=result.get("clarification_questions", []),
-                actionability=result.get("actionability", "needs_info"),
+                overall_score=result["overall_score"],
+                clear_title_score=result["clear_title"],
+                reproduction_steps_score=result["reproduction_steps"],
+                error_logs_score=result["error_logs"],
+                environment_score=result["environment"],
+                expected_behavior_score=result["expected_behavior"],
+                severity_score=result["severity"],
+                assignee_score=result["assignee"],
+                missing_info=result["missing_info"],
+                clarification_questions=result["clarification_questions"],
+                actionability=result["actionability"],
             )
             self.db.add(report)
             reports.append(self._report_out(report, task.title))
             if report.actionability == "actionable":
                 actionable += 1
+            elif report.actionability == "blocked":
+                blocked += 1
             else:
                 needs_info += 1
             total_score += report.overall_score
 
-        self.db.commit()
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()
         return {
             "total_evaluated": len(tasks),
             "actionable": actionable,
             "needs_info": needs_info,
+            "blocked": blocked,
             "avg_score": round(total_score / len(tasks), 1) if tasks else 0,
             "reports": reports,
         }
@@ -81,6 +80,7 @@ class QualityService:
         return {
             "id": report.id,
             "master_task_id": report.master_task_id,
+            "task_id": report.master_task_id,
             "task_title": task_title,
             "title": task_title,
             "overall_score": report.overall_score,

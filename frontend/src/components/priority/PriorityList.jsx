@@ -68,7 +68,7 @@ export default function PriorityList({ tasks = [], onSelectTask }) {
             const score = task.priority_score || 0;
             const bars = Math.round((score / 10) * 5);
             const statusColor = score >= 8.0 ? '#ef4444' : score >= 6.0 ? '#f59e0b' : '#89929b';
-            const rank = sortedTasks.indexOf(task) + 1;
+            const rank = task.rank ?? (sortedTasks.indexOf(task) + 1);
 
             return (
               <div
@@ -81,8 +81,8 @@ export default function PriorityList({ tasks = [], onSelectTask }) {
                   <p className="font-body text-xs font-semibold truncate" style={{ color: 'var(--on-surface)' }}>
                     #{rank}. {task.title || `Task #${task.id}`}
                   </p>
-                  <p className="font-body mt-0.5" style={{ color: 'var(--outline)', fontSize: '0.6rem' }}>
-                    {task.type || task.source || 'General'}
+                  <p className="font-body mt-0.5 uppercase" style={{ color: 'var(--outline)', fontSize: '0.6rem' }}>
+                    {task.task_type || task.type || task.platforms?.[0] || task.source || 'task'}
                   </p>
                 </div>
 

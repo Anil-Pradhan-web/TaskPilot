@@ -7,21 +7,17 @@ import {
   CalendarClock,
   MessageSquare,
   X,
-  Settings,
-  HelpCircle,
-  Cpu,
-  Activity,
 } from 'lucide-react';
 
 import Logo from '../common/Logo';
 
 const NAV_ITEMS = [
-  { to: '/',         label: 'Command Center',    icon: LayoutDashboard, tag: 'OPS' },
-  { to: '/tasks',    label: 'Task Directory',    icon: ListTodo,        tag: 'DATA' },
-  { to: '/quality',  label: 'Quality Assurance', icon: ShieldCheck,     tag: 'GATE' },
-  { to: '/priority', label: 'Leaderboard',       icon: ArrowUpNarrowWide, tag: 'RANK' },
-  { to: '/planner',  label: 'AI Planner',        icon: CalendarClock,   tag: 'PLAN' },
-  { to: '/chat',     label: 'Copilot Chat',      icon: MessageSquare,   tag: 'LLM' },
+  { to: '/',         label: 'Command Center',    icon: LayoutDashboard,   tag: 'OPS' },
+  { to: '/tasks',    label: 'Task Directory',    icon: ListTodo,          tag: 'ALL' },
+  { to: '/quality',  label: 'Task Health',       icon: ShieldCheck,       tag: 'CHECK' },
+  { to: '/priority', label: 'Priority Queue',    icon: ArrowUpNarrowWide, tag: 'RANK' },
+  { to: '/planner',  label: 'Daily Planner',     icon: CalendarClock,     tag: 'PLAN' },
+  { to: '/chat',     label: 'Incident Desk',     icon: MessageSquare,     tag: 'P1' },
 ];
 
 export default function Sidebar({ open, onClose }) {
@@ -55,10 +51,10 @@ export default function Sidebar({ open, onClose }) {
               </div>
               <div>
                 <p className="text-sm font-bold tracking-tight text-white flex items-center gap-1.5">
-                  TaskPilot <span className="text-cyan-400 font-mono text-xs font-semibold px-1 py-0.2 bg-cyan-950/60 rounded border border-cyan-800/40">AI</span>
+                  TaskPilot
                 </p>
                 <p className="font-mono text-[9px] text-slate-400 tracking-wider uppercase">
-                  CHIEF OF STAFF
+                  WORKFLOW HUB
                 </p>
               </div>
             </Link>
@@ -106,51 +102,6 @@ export default function Sidebar({ open, onClose }) {
                 );
               })}
             </nav>
-          </div>
-        </div>
-
-        {/* Bottom Section */}
-        <div className="flex flex-col gap-3 p-4 border-t border-[#1e293b]/70">
-          {/* Agent Status Pill */}
-          <div className="rounded-md p-2.5 cockpit-card border border-[#1e293b]">
-            <div className="flex items-center justify-between mb-1">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Activity className="h-3 w-3 text-cyan-400" />
-                Agents Active
-              </span>
-              <span className="font-mono text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                8/8 Nominal
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-400 font-mono">
-              Pipeline & Chat Copilot online
-            </p>
-          </div>
-
-          {/* System Links */}
-          <div className="flex flex-col gap-0.5">
-            {[
-              { label: 'Settings', icon: Settings, to: '/settings' },
-              { label: 'Support',  icon: HelpCircle, to: '/support' },
-            ].map(({ label, icon: Icon, to }) => {
-              const active = location.pathname === to;
-              return (
-                <Link
-                  key={label}
-                  to={to}
-                  onClick={onClose}
-                  className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs transition-colors ${
-                    active
-                      ? 'text-cyan-400 bg-cyan-500/10'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </Link>
-              );
-            })}
           </div>
         </div>
       </aside>

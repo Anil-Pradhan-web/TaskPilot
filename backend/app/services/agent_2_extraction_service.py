@@ -1,5 +1,6 @@
-import uuid
 import logging
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from agents.agent_2_extraction_agent import ExtractionAgent
 from agents.agent_2_validation import TaskValidator
@@ -13,20 +14,21 @@ logger = logging.getLogger("taskpilot.extraction_service")
 
 
 class ExtractionService:
+    """Stage 2 service: orchestrates deterministic task extraction and validation."""
+
     def __init__(self, db):
         self.db = db
         self.agent = ExtractionAgent()
 
-    def extract_all(self, include_hidden=True, min_confidence=0.65, incremental=False):
+    def extract_all(self, include_hidden=True, min_confidence=0.5, incremental=False, commit: bool = True):
         if incremental:
-            # Incremental: keep existing candidates, clear only downstream tables,
-            # and extract only events that don't have candidates yet.
-            self.db.query(TimeSlot).delete()
-            self.db.query(DailyPlan).delete()
-            self.db.query(PriorityScore).delete()
-            self.db.query(QualityReport).delete()
-            self.db.query(TaskContextLink).delete()
-            self.db.query(MasterTask).delete()
+            self.db.query(TimeSlot).delete(synchronize_session=False)
+            self.db.query(DailyPlan).delete(synchronize_session=False)
+            self.db.query(PriorityScore).delete(synchronize_session=False)
+            self.db.query(QualityReport).delete(synchronize_session=False)
+            self.db.query(TaskContextLink).delete(synchronize_session=False)
+            self.db.query(MasterTask).delete(synchronize_session=False)
+            self.db.flush()
             existing_event_ids = {
                 row[0]
                 for row in self.db.query(TaskCandidate.source_event_id).all()
@@ -37,14 +39,16 @@ class ExtractionService:
                 if e.id not in existing_event_ids
             ]
         else:
-            self.db.query(TimeSlot).delete()
-            self.db.query(DailyPlan).delete()
-            self.db.query(PriorityScore).delete()
-            self.db.query(QualityReport).delete()
-            self.db.query(TaskContextLink).delete()
-            self.db.query(MasterTask).delete()
-            self.db.query(TaskCandidate).delete()
+            self.db.query(TimeSlot).delete(synchronize_session=False)
+            self.db.query(DailyPlan).delete(synchronize_session=False)
+            self.db.query(PriorityScore).delete(synchronize_session=False)
+            self.db.query(QualityReport).delete(synchronize_session=False)
+            self.db.query(TaskContextLink).delete(synchronize_session=False)
+            self.db.query(MasterTask).delete(synchronize_session=False)
+            self.db.query(TaskCandidate).delete(synchronize_session=False)
+            self.db.flush()
             events = self.db.query(SourceEvent).all()
+
         explicit_count = 0
         hidden_count = 0
         filtered_count = 0
@@ -52,12 +56,15 @@ class ExtractionService:
         validator = TaskValidator()
         validator.reset()
 
-        from concurrent.futures import ThreadPoolExecutor
-
-        hidden_events = []
+        # Snapshot plain payloads so worker threads never touch ORM instances
+        hidden_snapshots = []
         for event in events:
-            item = event.metadata_json or {}
-            if event.source in ("jira", "github", "incident"):
+            item = dict(event.metadata_json or {})
+            if (
+                event.source in ("jira", "github", "incident", "manual")
+                or event.event_type == "incident"
+                or item.get("explicit")
+            ):
                 result = self.agent.extract_explicit_task(event.source, item)
                 validated = validator.validate(result, event.source)
                 if validated is None:
@@ -68,19 +75,18 @@ class ExtractionService:
                 explicit_count += 1
                 tasks.append(candidate)
             elif event.source in ("slack", "email", "meeting") and include_hidden:
-                hidden_events.append(event)
+                hidden_snapshots.append((event, event.source, item))
 
-        def process_hidden(event):
-            item = event.metadata_json or {}
-            res = self.agent.extract_hidden_tasks(event.source, item)
-            return event, res
+        def process_hidden(snapshot):
+            event_obj, src, payload = snapshot
+            return event_obj, src, self.agent.extract_hidden_tasks(src, payload)
 
-        if hidden_events:
+        if hidden_snapshots:
             with ThreadPoolExecutor(max_workers=4) as executor:
-                hidden_results = list(executor.map(process_hidden, hidden_events))
-            
-            for event, results in hidden_results:
-                validated_results = validator.validate_batch(results, event.source)
+                hidden_results = list(executor.map(process_hidden, hidden_snapshots))
+
+            for event, src, results in hidden_results:
+                validated_results = validator.validate_batch(results, src)
                 for hidden in validated_results:
                     confidence = float(hidden.get("confidence", 0.7) or 0.7)
                     if confidence < min_confidence:
@@ -91,7 +97,10 @@ class ExtractionService:
                     hidden_count += 1
                     tasks.append(candidate)
 
-        self.db.commit()
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()
         validation_stats = validator.get_stats()
         logger.info(
             f"Extraction complete: {explicit_count} explicit + {hidden_count} hidden = "
@@ -124,12 +133,15 @@ class ExtractionService:
             description=data.get("description") or event.content or "",
             source_event_id=event.id,
             task_type=data.get("task_type") or ("request" if is_hidden else event.event_type),
+            status=data.get("status", "open"),
             is_hidden=is_hidden,
             assignee=data.get("assignee"),
             deadline=data.get("deadline"),
             urgency=data.get("urgency", "medium"),
             confidence=confidence,
-            extraction_run_id="demo",
+            estimated_hours=data.get("estimated_hours", 1.0),
+            artifact_refs=data.get("artifact_refs", []),
+            extraction_run_id="deterministic",
         )
 
     def _candidate_out(self, candidate):
@@ -138,10 +150,13 @@ class ExtractionService:
             "title": candidate.title,
             "description": candidate.description,
             "task_type": candidate.task_type,
+            "status": candidate.status or "open",
             "is_hidden": candidate.is_hidden,
             "assignee": candidate.assignee,
             "deadline": candidate.deadline,
             "urgency": candidate.urgency,
             "confidence": candidate.confidence,
+            "estimated_hours": candidate.estimated_hours or 1.0,
+            "artifact_refs": candidate.artifact_refs or [],
             "source_event_id": candidate.source_event_id,
         }

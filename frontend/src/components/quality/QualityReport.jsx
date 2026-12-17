@@ -12,7 +12,7 @@ export default function QualityReport({ reports = [] }) {
   return (
     <div className="space-y-3.5">
       {sorted.map((report) => {
-        const poor = (report.score || 0) < 50;
+        const poor = (report.score || 0) < 55;
         return (
           <div
             key={report.task_id || report.id}
@@ -87,7 +87,7 @@ export default function QualityReport({ reports = [] }) {
                 <div className="flex items-center gap-1.5 mb-1.5">
                   <HelpCircle className="h-3 w-3 text-cyan-400" />
                   <span className="font-mono text-[9px] uppercase tracking-wider text-slate-400 font-medium">
-                    COPILOT REFINEMENT PROMPTS
+                    CLARIFICATION QUESTIONS
                   </span>
                 </div>
                 <ul className="space-y-1 ml-4">

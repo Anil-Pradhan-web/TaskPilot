@@ -23,7 +23,7 @@ export default function Quality() {
   useEffect(() => { loadReports(); }, []);
 
   const totalReports  = reports.length;
-  const poorReports   = reports.filter((r) => (r.score || 0) < 50).length;
+  const poorReports   = reports.filter((r) => (r.score || 0) < 55).length;
   const avgScore      = totalReports > 0
     ? Math.round(reports.reduce((s, r) => s + (r.score || 0), 0) / totalReports)
     : 100;
@@ -33,8 +33,8 @@ export default function Quality() {
 
   // Segment counts
   const excellentCount = reports.filter(r => (r.score || 0) >= 80).length;
-  const goodCount = reports.filter(r => (r.score || 0) >= 50 && (r.score || 0) < 80).length;
-  const poorCount = reports.filter(r => (r.score || 0) < 50).length;
+  const goodCount = reports.filter(r => (r.score || 0) >= 55 && (r.score || 0) < 80).length;
+  const poorCount = reports.filter(r => (r.score || 0) < 55).length;
 
   const total = totalReports || 1;
   const pctExcellent = Math.round((excellentCount / total) * 100);
@@ -52,17 +52,17 @@ export default function Quality() {
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
         const titleMatch = (r.task_title || '').toLowerCase().includes(query);
-        const idMatch = (r.task_id || '').toString().includes(query);
+        const idMatch = (r.task_id || r.master_task_id || r.id || '').toString().toLowerCase().includes(query);
         if (!titleMatch && !idMatch) return false;
       }
-      if (statusFilter === 'deficient' && (r.score || 0) >= 50) return false;
-      if (statusFilter === 'passing' && (r.score || 0) < 50) return false;
+      if (statusFilter === 'deficient' && (r.score || 0) >= 55) return false;
+      if (statusFilter === 'passing' && (r.score || 0) < 55) return false;
 
       return true;
     });
   }, [reports, searchQuery, statusFilter]);
 
-  if (loading) return <LoadingSpinner label="Evaluating task structures..." />;
+  if (loading) return <LoadingSpinner label="Checking task completeness..." />;
   if (error)   return <ErrorMessage message={error} onRetry={loadReports} />;
 
   return (
@@ -73,21 +73,21 @@ export default function Quality() {
           <div className="flex items-center gap-2 mb-1">
             <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(0,210,255,0.8)]" />
             <span className="font-mono text-[10px] tracking-widest uppercase text-cyan-400 font-semibold">
-              QA_ENGINE // AUDIT_GATE
+              TASK HEALTH
             </span>
           </div>
           <h1 className="text-2xl font-bold text-white tracking-tight">
-            Quality Assurance
+            Task Health
           </h1>
           <p className="text-xs text-slate-400 mt-1 max-w-lg">
-            Automated schema validation, missing attribute detection, and prompt clarification audit.
+            Review clarity scores, missing context, and follow-up details for each task.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[10px] font-mono tracking-wider uppercase font-semibold text-cyan-400 bg-cyan-950/60 border border-cyan-800/40">
             <Sparkles className="h-3 w-3 animate-pulse text-cyan-400" />
-            AUDITOR ACTIVE
+            CHECKS ACTIVE
           </span>
         </div>
       </div>

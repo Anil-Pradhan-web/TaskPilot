@@ -52,10 +52,10 @@ export default function PipelineStatus({ latestRun }) {
           </div>
           <div>
             <h3 className="text-xs font-semibold text-white tracking-wide uppercase font-mono">
-              Autonomous Pipeline Stepper
+              Workspace Sync Progress
             </h3>
             <p className="font-mono text-[9px] text-slate-400 tracking-wider uppercase mt-0.5">
-              Multi-Agent Orchestration Sequence
+              Intake, Deduplication & Scheduling
             </p>
           </div>
         </div>
@@ -63,7 +63,7 @@ export default function PipelineStatus({ latestRun }) {
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono text-cyan-400 bg-cyan-950/60 border border-cyan-800/40">
             <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
-            Polling: 4s
+            Live Status
           </span>
         </div>
       </div>
@@ -75,10 +75,10 @@ export default function PipelineStatus({ latestRun }) {
             <Loader2 className="h-4 w-4 animate-spin text-cyan-400 shrink-0" />
             <div>
               <p className="font-mono text-[10px] uppercase text-cyan-400 font-semibold">
-                ACTIVE AGENT EXECUTING:
+                CURRENT STEP:
               </p>
               <p className="text-xs font-semibold text-white capitalize">
-                {currentAgent.replace('_', ' ')} Agent
+                {currentAgent.replace('_', ' ')}
               </p>
             </div>
           </div>

@@ -8,7 +8,7 @@ import TaskDetail from '../components/tasks/TaskDetail';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorMessage from '../components/common/ErrorMessage';
 import {
-  CalendarRange, Sparkles, ChevronLeft, ChevronRight, Calendar, X,
+  Sparkles, ChevronLeft, ChevronRight, Calendar, X,
 } from 'lucide-react';
 
 const MONTH_NAMES = [
@@ -129,14 +129,14 @@ export default function Planner() {
             <div className="flex items-center gap-2 mb-1">
               <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(0,210,255,0.8)]" />
               <span className="font-mono text-[10px] tracking-widest uppercase text-cyan-400 font-semibold">
-                SCHEDULE_MATRIX // AI_OPTIMIZER
+                SCHEDULE
               </span>
             </div>
             <h1 className="text-2xl font-bold text-white tracking-tight">
-              AI Planner
+              Daily Planner
             </h1>
             <p className="text-xs text-slate-400 mt-1 max-w-lg">
-              Cognitive resource scheduling and buffer management mapped for {MONTH_NAMES[currentMonth]} {currentYear}.
+              Smart focus scheduling and meeting protection for {MONTH_NAMES[currentMonth]} {currentYear}.
             </p>
           </div>
 
@@ -145,7 +145,7 @@ export default function Planner() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono text-cyan-400 bg-cyan-950/60 border border-cyan-800/40 hover:bg-cyan-900/40 transition-all cursor-pointer shadow-[0_0_12px_rgba(0,210,255,0.15)] active:scale-95"
           >
             <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-            <span>OPTIMIZER RULES</span>
+            <span>SCHEDULE RULES</span>
           </button>
         </div>
 
@@ -159,7 +159,7 @@ export default function Planner() {
                   {MONTH_NAMES[currentMonth]} {currentYear}
                 </h3>
                 <p className="font-mono text-[10px] text-cyan-400 uppercase tracking-wider mt-0.5 font-semibold">
-                  SCHEDULE EFFICIENCY: {efficiencyPct}%
+                  PLANNED DAYS: {plannedDates.length}
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -273,7 +273,7 @@ export default function Planner() {
                 </div>
                 <div>
                   <h4 className="text-sm font-semibold text-white">
-                    No AI Plan Scheduled
+                    No Plan Scheduled
                   </h4>
                   <p className="text-xs text-slate-400 mt-1 max-w-sm leading-relaxed">
                     No workflow agenda compiled for this date. Let the planning agent organize your day!
@@ -295,7 +295,7 @@ export default function Planner() {
                   ) : (
                     <>
                       <Sparkles className="h-3.5 w-3.5" />
-                      Plan Day with AI
+                      Build Schedule
                     </>
                   )}
                 </button>
@@ -309,7 +309,12 @@ export default function Planner() {
 
       {/* Task Detail Modal Pop-up */}
       {selectedTask && (
-        <TaskDetail task={selectedTask} tasks={[]} onClose={() => setSelectedTask(null)} />
+        <TaskDetail
+          task={selectedTask}
+          tasks={[]}
+          onClose={() => setSelectedTask(null)}
+          onTaskUpdated={() => loadPlanForDate(selectedDate)}
+        />
       )}
 
       {/* Optimizer Rules Modal Pop-up */}
@@ -328,7 +333,7 @@ export default function Planner() {
                   <span className="h-6 w-6 rounded bg-cyan-950/60 flex items-center justify-center border border-cyan-800/40">
                     <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
                   </span>
-                  <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400">AI Optimizer Engine Rules</h2>
+                  <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400">Daily Schedule Rules</h2>
                 </div>
                 <button
                   onClick={() => setShowRules(false)}
@@ -340,20 +345,20 @@ export default function Planner() {
 
               <div className="space-y-3 text-xs text-slate-300">
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
-                  <h4 className="font-semibold text-white mb-1">📅 Rule 1: Cognitive Peak Windowing</h4>
-                  <p className="leading-relaxed text-slate-400">Deep Focus agenda slots are allocated dynamically during morning hours when developer cognitive load capacity is at its peak.</p>
+                  <h4 className="font-semibold text-white mb-1">📅 Rule 1: Deep Focus Windows</h4>
+                  <p className="leading-relaxed text-slate-400">Priority coding work is grouped into uninterrupted focus blocks during available workday hours.</p>
                 </div>
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
-                  <h4 className="font-semibold text-white mb-1">🛡️ Rule 2: DND Auto-Shielding</h4>
-                  <p className="leading-relaxed text-slate-400">Enforces strict Do Not Disturb alerts for high-complexity coding items to prevent team workflow interruptions.</p>
+                  <h4 className="font-semibold text-white mb-1">🛡️ Rule 2: Protected Meetings</h4>
+                  <p className="leading-relaxed text-slate-400">Existing calendar meetings stay locked so tasks never double-book or overlap team calls.</p>
                 </div>
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
-                  <h4 className="font-semibold text-white mb-1">☕ Rule 3: Fatigue Recovery Blocks</h4>
-                  <p className="leading-relaxed text-slate-400">AI automatically inserts mandatory 30-minute buffers after meeting sequences to alleviate cognitive fatigue.</p>
+                  <h4 className="font-semibold text-white mb-1">☕ Rule 3: Mandatory Break Buffers</h4>
+                  <p className="leading-relaxed text-slate-400">Short 15-minute recovery breaks are reserved between heavy work sessions.</p>
                 </div>
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
-                  <h4 className="font-semibold text-white mb-1">🔄 Rule 4: Signal Fusion Alignment</h4>
-                  <p className="leading-relaxed text-slate-400">Cross-references backlog triage priorities between Jira issue severity metrics and GitHub activity feeds dynamically.</p>
+                  <h4 className="font-semibold text-white mb-1">🔄 Rule 4: Priority & Deadline Fit</h4>
+                  <p className="leading-relaxed text-slate-400">Highest-priority and nearest-deadline items fill open intervals first across upcoming workdays.</p>
                 </div>
               </div>
             </div>
