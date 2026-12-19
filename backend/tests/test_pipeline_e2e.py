@@ -187,3 +187,142 @@ def test_unseen_domain_extraction_and_malformed_inputs():
     assert extractor.extract_hidden_tasks("slack", {"content": ""}) == []
     assert extractor.extract_hidden_tasks("meeting", {"action_items": None}) == []
     assert validator.validate({"title": "   "}, "slack") is None
+
+
+def _to_minutes(value: str) -> int:
+    hour, minute = value.split(":")
+    return int(hour) * 60 + int(minute)
+
+
+def test_daily_planner_fills_day_without_overlaps_duplicates_or_blocked_tasks(db_session):
+    OrchestratorService(db_session).run_full_pipeline()
+    svc = PlanningService(db_session)
+    plan = svc.generate_plan("user-001", "2026-07-14", buffer_hours=1.0)
+
+    slots = plan["time_slots"]
+    assert slots
+    assert plan["available_hours"] == 6.5
+    assert plan["buffer_hours"] == 1.0
+    assert plan["planned_hours"] >= 5.5
+    assert plan["planned_hours"] <= plan["available_hours"]
+
+    # Every slot is valid, inside 09:00-18:00, and sorted.
+    for slot in slots:
+        start = _to_minutes(slot["start_time"])
+        end = _to_minutes(slot["end_time"])
+        assert 9 * 60 <= start < end <= 18 * 60
+    slot_times = [(_to_minutes(s["start_time"]), _to_minutes(s["end_time"])) for s in slots]
+    assert slot_times == sorted(slot_times)
+
+    # No two slots overlap (meetings, focus sessions, breaks, and buffer are all protected).
+    for i, (a_start, a_end) in enumerate(slot_times):
+        for b_start, b_end in slot_times[i + 1 :]:
+            assert not (a_start < b_end and b_start < a_end)
+
+    slot_types = {s["slot_type"] for s in slots}
+    assert {"meeting", "task", "buffer"}.issubset(slot_types)
+    buffer_titles = [s["title"] for s in slots if s["slot_type"] == "buffer"]
+    assert any("Protected Interrupt Buffer" in title for title in buffer_titles)
+    assert any("Recovery Break" in title for title in buffer_titles)
+
+    task_slots = [s for s in slots if s["slot_type"] == "task"]
+    for slot in task_slots:
+        duration = _to_minutes(slot["end_time"]) - _to_minutes(slot["start_time"])
+        assert 0 < duration <= 120
+
+    # Multi-session tasks carry valid part metadata and appear once in top agenda.
+    part_groups = {}
+    for slot in task_slots:
+        part_groups.setdefault(slot["task_id"], []).append(slot)
+    for parts in part_groups.values():
+        if len(parts) > 1:
+            assert all(p.get("part_total") == len(parts) for p in parts)
+            assert sorted(p.get("part_index") for p in parts) == list(range(1, len(parts) + 1))
+
+    scheduled_ids = {s["task_id"] for s in task_slots if s.get("task_id")}
+    overflow = plan["overflow_tasks"]
+    overflow_ids = [x["task_id"] for x in overflow if x.get("task_id")]
+    remaining_ids = {x["id"] for x in plan["remaining_tasks"]}
+
+    blocked_ids = {
+        t.id for t in db_session.query(MasterTask).filter(MasterTask.status == "blocked").all()
+    }
+    done_ids = {
+        t.id for t in db_session.query(MasterTask).filter(MasterTask.status == "done").all()
+    }
+    assert blocked_ids and scheduled_ids.isdisjoint(blocked_ids)
+    assert scheduled_ids.isdisjoint(done_ids)
+
+    # Overflow, agenda, and backlog are disjoint; overflow has no duplicate task IDs.
+    assert len(overflow_ids) == len(set(overflow_ids))
+    assert scheduled_ids.isdisjoint(overflow_ids)
+    assert set(overflow_ids).isdisjoint(remaining_ids)
+    assert scheduled_ids.isdisjoint(remaining_ids)
+    assert blocked_ids.issubset(set(overflow_ids))
+    for item in overflow:
+        if item.get("blocked"):
+            assert item["reason"].startswith("Blocked")
+    # Recommendations call out blocked work without contradicting the focus agenda.
+    assert any("blocked task(s)" in rec for rec in plan["recommendations"])
+
+
+def test_daily_plan_idempotent_and_user_scoped(db_session):
+    OrchestratorService(db_session).run_full_pipeline()
+    svc = PlanningService(db_session)
+
+    first = svc.generate_plan("user-001", "2026-07-14", buffer_hours=1.0)
+    slot_count = len(first["time_slots"])
+    second = svc.generate_plan("user-001", "2026-07-14", buffer_hours=1.0)
+    assert second["id"] == first["id"]
+    assert second["time_slots"] == first["time_slots"]
+    assert db_session.query(DailyPlan).filter(
+        DailyPlan.user_id == "user-001", DailyPlan.plan_date == "2026-07-14"
+    ).count() == 1
+    assert db_session.query(TimeSlot).filter(TimeSlot.daily_plan_id == first["id"]).count() == slot_count
+
+    other = svc.generate_plan("user-002", "2026-07-14", buffer_hours=1.0)
+    assert other["id"] != first["id"]
+    assert svc.get_plan("2026-07-14", "user-001")["id"] == first["id"]
+    assert svc.get_plan("2026-07-14", "user-002")["id"] == other["id"]
+    assert svc.get_plan("2026-07-14", "user-999").get("not_found") is True
+    assert db_session.query(DailyPlan).filter(DailyPlan.plan_date == "2026-07-14").count() == 2
+
+    # Another user's same-date plan must not lock tasks out of user-001's regeneration.
+    regenerated = svc.generate_plan("user-001", "2026-07-14", buffer_hours=1.0)
+    assert regenerated["id"] == first["id"]
+    assert regenerated["planned_hours"] == first["planned_hours"]
+
+
+def test_multi_day_schedule_has_no_duplicate_task_per_day_and_excludes_blocked(db_session):
+    OrchestratorService(db_session).run_full_pipeline()
+    svc = PlanningService(db_session)
+    schedule = svc.schedule_unplanned_tasks("2026-07-14")
+    assert schedule
+    assert min(schedule.keys()) >= "2026-07-14"
+    assert len(schedule) > 1
+
+    pairs = {}
+    for day, items in schedule.items():
+        for item in items:
+            key = (day, item["task_id"])
+            pairs[key] = pairs.get(key, 0) + 1
+            assert item["hours"] > 0
+    assert all(count == 1 for count in pairs.values())
+
+    blocked_ids = {
+        t.id for t in db_session.query(MasterTask).filter(MasterTask.status == "blocked").all()
+    }
+    done_ids = {
+        t.id for t in db_session.query(MasterTask).filter(MasterTask.status == "done").all()
+    }
+    scheduled_ids = {item["task_id"] for items in schedule.values() for item in items}
+    assert scheduled_ids.isdisjoint(blocked_ids)
+    assert scheduled_ids.isdisjoint(done_ids)
+
+    # Overflow markers never duplicate a task allocation on the same day.
+    for day, items in schedule.items():
+        ids_on_day = [item["task_id"] for item in items]
+        assert len(ids_on_day) == len(set(ids_on_day))
+        for item in items:
+            if item.get("overflow"):
+                assert item["hours"] > 0

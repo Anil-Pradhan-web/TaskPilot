@@ -33,6 +33,7 @@ ALLOWED_INJECT_SOURCES = {"incident", "slack", "github", "email", "manual"}
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
+    user_id: Optional[str] = Field(default=None, max_length=64)
     mode: Optional[str] = Field(default=None, max_length=32)
     title: Optional[str] = Field(default=None, max_length=200)
     description: Optional[str] = Field(default=None, max_length=4000)
@@ -264,7 +265,7 @@ def chat_message(payload: ChatRequest, db: Session = Depends(get_db)):
                 event_type="incident" if parsed["source"] in ("incident", "manual") else parsed["source"],
                 title=parsed["title"],
                 content=parsed["description"],
-                author=parsed["assignee"] or "user-001",
+                author=parsed["assignee"] or (payload.user_id or "").strip() or "user-001",
                 timestamp=now,
                 metadata_json={
                     "id": f"inject-{event_id[:8]}",

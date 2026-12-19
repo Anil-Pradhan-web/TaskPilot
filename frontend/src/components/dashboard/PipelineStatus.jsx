@@ -1,18 +1,12 @@
 import { Workflow, Check, Loader2, Hourglass, XCircle } from 'lucide-react';
-
-const STAGES = [
-  { name: 'INTAKE',       desc: 'Data Ingestion',  key: 'ingestion' },
-  { name: 'VALIDATE',     desc: 'Task Extraction', key: 'extraction' },
-  { name: 'PROCESS',      desc: 'Context Fusion',  key: 'fusion' },
-  { name: 'ANALYSIS',     desc: 'Quality Check',   key: 'quality' },
-  { name: 'PRIORITIZE',   desc: 'Task Priority',   key: 'prioritization' },
-  { name: 'PLAN',         desc: 'Daily Planning',  key: 'planning' },
-];
+import { usePipeline } from '../../context/PipelineContext';
+import { PIPELINE_STAGES } from '../../constants/pipelineStages';
 
 const STALE_THRESHOLD_MS = 5 * 60 * 1000;
 
 export default function PipelineStatus({ latestRun }) {
-  const runInfo = latestRun?.latest_run || null;
+  const { liveRun } = usePipeline();
+  const runInfo = liveRun || latestRun?.latest_run || null;
 
   let status = 'idle';
   let currentAgent = null;
@@ -88,6 +82,13 @@ export default function PipelineStatus({ latestRun }) {
         </div>
       )}
 
+      {status === 'failed' && runInfo?.error && (
+        <div className="mb-5 rounded p-3 flex items-center gap-2.5 bg-rose-950/40 border border-rose-500/30">
+          <XCircle className="h-4 w-4 text-rose-400 shrink-0" />
+          <p className="text-xs text-rose-200">{runInfo.error}</p>
+        </div>
+      )}
+
       {/* Horizontal Stepper Grid */}
       <div className="relative flex items-start justify-between pt-2 pb-1">
         {/* Connecting track */}
@@ -96,7 +97,7 @@ export default function PipelineStatus({ latestRun }) {
           style={{ zIndex: 0 }}
         />
 
-        {STAGES.map((stage) => {
+        {PIPELINE_STAGES.map((stage) => {
           const isCompleted = completedAgents.includes(stage.key) || status === 'completed';
           const isActive = status === 'running' && currentAgent === stage.key && !isCompleted;
           const isFailed = status === 'failed' && currentAgent === stage.key && !isCompleted;

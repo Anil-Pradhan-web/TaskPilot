@@ -1,8 +1,10 @@
+from collections import Counter
+from datetime import datetime, timedelta
 import json
 import logging
+import math
 import os
 import uuid
-from datetime import datetime, timedelta
 
 from agents.agent_6_planning_agent import PlanningAgent
 from app.config import settings
@@ -16,7 +18,7 @@ logger = logging.getLogger("taskpilot.planning_service")
 
 
 class PlanningService:
-    """Stage 6 service: constraint-based daily & multi-day scheduling."""
+    """Stage 6 service: deterministic daily & multi-day scheduling."""
 
     def __init__(self, db):
         self.db = db
@@ -24,35 +26,37 @@ class PlanningService:
 
     def generate_plan(self, user_id, date, buffer_hours=1.0, commit: bool = True):
         logger.info(f"Generating daily plan for user={user_id} date={date} buffer_hours={buffer_hours}")
-        old_plan_ids = [
-            plan.id
-            for plan in self.db.query(DailyPlan)
-            .filter(DailyPlan.user_id == user_id, DailyPlan.plan_date == date)
-            .all()
-        ]
-        if old_plan_ids:
-            self.db.query(TimeSlot).filter(TimeSlot.daily_plan_id.in_(old_plan_ids)).delete(synchronize_session=False)
-            self.db.query(DailyPlan).filter(DailyPlan.id.in_(old_plan_ids)).delete(synchronize_session=False)
-            self.db.flush()
-
         meetings = self._meetings_for(date, user_id)
-        available = max(0.0, WORKING_HOURS_PER_DAY - self._meeting_hours(meetings) - float(buffer_hours))
-        ranked = self._ranked_tasks(exclude_date=date)
+        ranked = self._ranked_tasks(exclude_date=date, user_id=user_id)
+        blocked = self._blocked_tasks()
 
-        result = self.agent.generate_plan(date, available, meetings, ranked, buffer_hours)
-
-        plan = DailyPlan(
-            id=str(uuid.uuid4()),
-            user_id=user_id,
-            plan_date=date,
-            available_hours=result.get("available_hours", available),
-            planned_hours=result.get("planned_hours", 0.0),
+        result = self.agent.generate_plan(
+            date,
+            meetings,
+            ranked,
             buffer_hours=buffer_hours,
-            load_status=result.get("load_status", "healthy"),
-            recommendations=result.get("recommendations", []),
-            overflow_tasks=result.get("overflow_tasks", []),
+            blocked_tasks=blocked,
         )
-        self.db.add(plan)
+
+        # One plan per (user_id, plan_date): update in place on regeneration.
+        plan = (
+            self.db.query(DailyPlan)
+            .filter(DailyPlan.user_id == user_id, DailyPlan.plan_date == date)
+            .first()
+        )
+        if plan is not None:
+            self.db.query(TimeSlot).filter(TimeSlot.daily_plan_id == plan.id).delete(synchronize_session=False)
+            self.db.flush()
+        else:
+            plan = DailyPlan(id=str(uuid.uuid4()), user_id=user_id, plan_date=date)
+            self.db.add(plan)
+
+        plan.available_hours = result.get("available_hours", 0.0)
+        plan.planned_hours = result.get("planned_hours", 0.0)
+        plan.buffer_hours = result.get("buffer_hours", buffer_hours)
+        plan.load_status = result.get("load_status", "healthy")
+        plan.recommendations = result.get("recommendations", [])
+        plan.overflow_tasks = result.get("overflow_tasks", [])
         self.db.flush()
 
         for slot in result.get("time_slots", []):
@@ -73,13 +77,25 @@ class PlanningService:
             self.db.commit()
         else:
             self.db.flush()
-        logger.info(f"Daily plan committed successfully for date={date}")
+        logger.info(
+            f"Daily plan committed for user={user_id} date={date} "
+            f"planned={plan.planned_hours}h available={plan.available_hours}h"
+        )
         return self._plan_out(plan)
 
-    def get_plan(self, date):
-        plan = self.db.query(DailyPlan).filter(DailyPlan.plan_date == date).first()
+    def get_plan(self, date, user_id: str = "user-001"):
+        plan = (
+            self.db.query(DailyPlan)
+            .filter(DailyPlan.plan_date == date, DailyPlan.user_id == user_id)
+            .first()
+        )
         if not plan:
-            return {"message": f"No plan found for date {date}", "time_slots": [], "plan_date": date, "not_found": True}
+            return {
+                "message": f"No plan found for date {date}",
+                "time_slots": [],
+                "plan_date": date,
+                "not_found": True,
+            }
         return self._plan_out(plan)
 
     # ------------------------------------------------------------------ #
@@ -108,8 +124,12 @@ class PlanningService:
             calendar[date_key].sort(key=lambda t: t["priority"] or 0, reverse=True)
         return calendar
 
-    def get_day_details(self, date: str) -> list:
-        plan = self.db.query(DailyPlan).filter(DailyPlan.plan_date == date).first()
+    def get_day_details(self, date: str, user_id: str = "user-001") -> list:
+        plan = (
+            self.db.query(DailyPlan)
+            .filter(DailyPlan.plan_date == date, DailyPlan.user_id == user_id)
+            .first()
+        )
         priorities = self._priority_map()
 
         if not plan:
@@ -133,62 +153,88 @@ class PlanningService:
     # ------------------------------------------------------------------ #
     # Multi-Day Deadline-Aware Bin Packing
     # ------------------------------------------------------------------ #
-    def schedule_unplanned_tasks(self, start_date: str, working_hours_per_day: float = WORKING_HOURS_PER_DAY) -> dict:
+    def schedule_unplanned_tasks(
+        self,
+        start_date: str,
+        working_hours_per_day: float = WORKING_HOURS_PER_DAY,
+        horizon_days: int | None = None,
+    ) -> dict:
+        if working_hours_per_day <= 0:
+            return {}
+
         tasks = (
             self.db.query(MasterTask)
             .filter(MasterTask.status != "done")
             .all()
         )
+        tasks = [task for task in tasks if (task.status or "").lower() != "blocked"]
         priorities = self._priority_map()
 
         def sort_key(task):
             deadline = self._normalize_date(task.deadline) or "9999-12-31"
-            priority = priorities.get(task.id, 0.0)
-            return (deadline, -priority)
+            return (deadline, -priorities.get(task.id, 0.0), task.id or "")
 
         tasks.sort(key=sort_key)
 
+        run_start_str = self._normalize_date(start_date) or datetime.utcnow().strftime("%Y-%m-%d")
+        run_start = datetime.strptime(run_start_str, "%Y-%m-%d")
+
+        total_hours = sum(max(0.25, float(task.estimated_hours or 1.0)) for task in tasks)
+        if horizon_days is None:
+            horizon_days = max(14, int(math.ceil(total_hours / working_hours_per_day)) + 7)
+        horizon_end = run_start + timedelta(days=max(1, horizon_days) - 1)
+
         schedule: dict[str, list] = {}
         day_load: dict[str, float] = {}
-        run_start = self._normalize_date(start_date) or datetime.utcnow().strftime("%Y-%m-%d")
+        task_days: dict[str, set[str]] = {}
 
         for task in tasks:
-            hours_remaining = float(task.estimated_hours or 1.0)
-            deadline = self._normalize_date(task.deadline) or run_start
-            cursor_date = datetime.strptime(run_start, "%Y-%m-%d")
-            deadline_date = datetime.strptime(deadline, "%Y-%m-%d")
-            if deadline_date < cursor_date:
-                deadline_date = cursor_date
+            hours_remaining = round(max(0.25, float(task.estimated_hours or 1.0)), 2)
+            deadline_str = self._normalize_date(task.deadline)
+            if deadline_str:
+                deadline_dt = datetime.strptime(deadline_str, "%Y-%m-%d")
+                limit_dt = deadline_dt if deadline_dt >= run_start else run_start
+            else:
+                limit_dt = horizon_end
 
-            while hours_remaining > 0 and cursor_date <= deadline_date:
+            cursor_date = run_start
+            while hours_remaining > 1e-9 and cursor_date <= limit_dt:
                 day_key = cursor_date.strftime("%Y-%m-%d")
                 used = day_load.get(day_key, 0.0)
-                available = working_hours_per_day - used
+                available = round(working_hours_per_day - used, 2)
                 if available > 0:
                     allocated = round(min(available, hours_remaining), 2)
-                    schedule.setdefault(day_key, []).append(
-                        {
-                            "task_id": task.id,
-                            "title": task.title,
-                            "hours": allocated,
-                        }
-                    )
-                    day_load[day_key] = used + allocated
-                    hours_remaining = round(hours_remaining - allocated, 2)
+                    allocated = min(allocated, available)
+                    if allocated > 0:
+                        schedule.setdefault(day_key, []).append(
+                            {
+                                "task_id": task.id,
+                                "title": task.title,
+                                "hours": allocated,
+                            }
+                        )
+                        task_days.setdefault(task.id, set()).add(day_key)
+                        day_load[day_key] = round(used + allocated, 2)
+                        hours_remaining = round(hours_remaining - allocated, 2)
                 cursor_date += timedelta(days=1)
 
-            if hours_remaining > 0:
-                overflow_day = max(run_start, deadline_date.strftime("%Y-%m-%d"))
+            if hours_remaining > 1e-9:
+                # Single overflow row on a day where this task has no allocation yet.
+                overflow_cursor = max(limit_dt, run_start)
+                while overflow_cursor.strftime("%Y-%m-%d") in task_days.get(task.id, set()):
+                    overflow_cursor += timedelta(days=1)
+                overflow_day = overflow_cursor.strftime("%Y-%m-%d")
                 schedule.setdefault(overflow_day, []).append(
                     {
                         "task_id": task.id,
                         "title": task.title,
-                        "hours": hours_remaining,
+                        "hours": round(hours_remaining, 2),
                         "overflow": True,
                     }
                 )
+                task_days.setdefault(task.id, set()).add(overflow_day)
 
-        return schedule
+        return {day: schedule[day] for day in sorted(schedule.keys())}
 
     # ------------------------------------------------------------------ #
     # Helpers
@@ -242,20 +288,8 @@ class PlanningService:
             )
         return meetings
 
-    def _meeting_hours(self, meetings):
-        total = 0.0
-        for meeting in meetings:
-            try:
-                start = datetime.strptime(meeting["start_time"], "%H:%M")
-                end = datetime.strptime(meeting["end_time"], "%H:%M")
-                if end > start:
-                    total += (end - start).seconds / 3600.0
-            except (KeyError, ValueError, TypeError):
-                continue
-        return total
-
-    def _locked_task_ids(self, exclude_date):
-        rows = (
+    def _locked_task_ids(self, exclude_date, user_id=None):
+        query = (
             self.db.query(TimeSlot.master_task_id)
             .join(DailyPlan, TimeSlot.daily_plan_id == DailyPlan.id)
             .filter(
@@ -263,17 +297,23 @@ class PlanningService:
                 TimeSlot.slot_type == "task",
                 TimeSlot.master_task_id.isnot(None),
             )
-            .distinct()
-            .all()
         )
+        if user_id:
+            query = query.filter(DailyPlan.user_id == user_id)
+        rows = query.distinct().all()
         return {row[0] for row in rows}
 
-    def _ranked_tasks(self, exclude_date=None, include_done: bool = False):
-        locked = self._locked_task_ids(exclude_date) if exclude_date else set()
+    def _ranked_tasks(self, exclude_date=None, include_done: bool = False, user_id=None):
+        locked = self._locked_task_ids(exclude_date, user_id) if exclude_date else set()
         query = self.db.query(MasterTask)
         if not include_done:
             query = query.filter(MasterTask.status != "done")
-        tasks = {task.id: task for task in query.all() if task.id not in locked}
+        tasks = {
+            task.id: task
+            for task in query.all()
+            if task.id not in locked
+            and (include_done or (task.status or "").lower() != "blocked")
+        }
         scores = self.db.query(PriorityScore).order_by(PriorityScore.rank).all()
         return [
             {
@@ -291,27 +331,70 @@ class PlanningService:
             if score.master_task_id in tasks
         ]
 
+    def _blocked_tasks(self):
+        scores = {p.master_task_id: p for p in self.db.query(PriorityScore).all()}
+        blocked = []
+        for task in self.db.query(MasterTask).all():
+            if (task.status or "").lower() != "blocked":
+                continue
+            score = scores.get(task.id)
+            blocked.append(
+                {
+                    "task_id": task.id,
+                    "title": task.title,
+                    "status": "blocked",
+                    "estimated_hours": task.estimated_hours or 1.0,
+                    "score": score.overall_score if score else 0.0,
+                    "rank": score.rank if score else 10**6,
+                }
+            )
+        blocked.sort(key=lambda item: (item["rank"], item["task_id"]))
+        return blocked
+
     def _plan_out(self, plan):
-        slots = self.db.query(TimeSlot).filter(TimeSlot.daily_plan_id == plan.id).all()
-        ranked_active = self._ranked_tasks(exclude_date=plan.plan_date, include_done=False)
+        slots = (
+            self.db.query(TimeSlot)
+            .filter(TimeSlot.daily_plan_id == plan.id)
+            .all()
+        )
+        slots.sort(key=lambda s: (s.start_time or "", s.end_time or ""))
+        ranked_active = self._ranked_tasks(exclude_date=plan.plan_date, user_id=plan.user_id)
         all_ranked_map = {
             score.master_task_id: {"score": score.overall_score, "rank": score.rank}
             for score in self.db.query(PriorityScore).all()
         }
 
-        time_slots = [
-            {
+        overflow_items = plan.overflow_tasks or []
+        overflow_ids = {str(item.get("task_id")) for item in overflow_items if item.get("task_id")}
+
+        task_slot_counts = Counter(
+            slot.master_task_id
+            for slot in slots
+            if slot.slot_type == "task" and slot.master_task_id
+        )
+        seen_parts: Counter = Counter()
+        time_slots = []
+        for slot in slots:
+            part_index = None
+            part_total = None
+            if slot.slot_type == "task" and slot.master_task_id:
+                seen_parts[slot.master_task_id] += 1
+                part_total = task_slot_counts[slot.master_task_id]
+                if part_total > 1:
+                    part_index = seen_parts[slot.master_task_id]
+            entry = {
                 "start_time": slot.start_time,
                 "end_time": slot.end_time,
                 "slot_type": slot.slot_type,
                 "priority_level": slot.priority_level,
                 "title": slot.title,
                 "task_id": slot.master_task_id,
-                "agent_reason": self._slot_reason(slot, all_ranked_map),
+                "agent_reason": self._slot_reason(slot, all_ranked_map, part_index, part_total),
             }
-            for slot in slots
-        ]
-        time_slots.sort(key=lambda x: x.get("start_time", ""))
+            if part_index is not None:
+                entry["part_index"] = part_index
+                entry["part_total"] = part_total
+            time_slots.append(entry)
 
         scheduled_tasks = []
         scheduled_ids = set()
@@ -341,12 +424,13 @@ class PlanningService:
                 "rank": task["rank"],
             }
             for task in ranked_active
-            if task["task_id"] not in scheduled_ids
+            if task["task_id"] not in scheduled_ids and task["task_id"] not in overflow_ids
         ][:12]
 
         return {
             "id": plan.id,
             "plan_date": plan.plan_date,
+            "user_id": plan.user_id,
             "available_hours": plan.available_hours,
             "planned_hours": plan.planned_hours,
             "buffer_hours": plan.buffer_hours,
@@ -357,19 +441,33 @@ class PlanningService:
             "top_priority_tasks": top_tasks,
             "remaining_tasks": remaining_tasks,
             "recommendations": plan.recommendations or [],
-            "overflow_tasks": plan.overflow_tasks or [],
+            "overflow_tasks": overflow_items,
         }
 
-    def _slot_reason(self, slot, ranked_map: dict):
+    def _slot_reason(self, slot, ranked_map: dict, part_index=None, part_total=None):
         if slot.slot_type == "meeting":
             return "Calendar constraint: fixed meeting block protected from task overlap."
         if slot.slot_type == "buffer":
-            return "Capacity buffer: scheduled recovery interval between deep-work blocks."
+            if "interrupt buffer" in (slot.title or "").lower():
+                return "Protected capacity buffer reserved for interruptions, overruns, and follow-ups."
+            return "Recovery break reserved between deep-focus sessions to limit context-switch fatigue."
 
         ranked = ranked_map.get(slot.master_task_id)
+        duration_minutes = self._duration_minutes(slot.start_time, slot.end_time)
+        part_note = ""
+        if part_total and part_total > 1 and part_index:
+            part_note = f" (part {part_index}/{part_total})"
         if ranked:
             return (
                 f"Priority rank #{ranked['rank']} (score {ranked['score']}); "
-                "packed into earliest non-overlapping focus window."
+                f"{duration_minutes}-minute focus session{part_note} in earliest available window."
             )
-        return "Scheduled into an available focus block after fixed calendar commitments."
+        return f"Scheduled into an available {duration_minutes}-minute focus block{part_note}."
+
+    def _duration_minutes(self, start_time: str, end_time: str) -> int:
+        try:
+            start = datetime.strptime(start_time, "%H:%M")
+            end = datetime.strptime(end_time, "%H:%M")
+            return max(0, int((end - start).total_seconds() // 60))
+        except (TypeError, ValueError):
+            return 0

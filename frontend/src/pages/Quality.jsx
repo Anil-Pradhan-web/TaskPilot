@@ -1,11 +1,14 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getQualityReports, getApiErrorMessage } from '../services/api';
+import { usePipeline } from '../context/PipelineContext';
 import QualityReport from '../components/quality/QualityReport';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorMessage from '../components/common/ErrorMessage';
 import { ShieldCheck, HeartPulse, Activity, Search, Sparkles } from 'lucide-react';
 
 export default function Quality() {
+  const { completionTick } = usePipeline();
+  const handledTickRef = useRef(completionTick);
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -13,14 +16,21 @@ export default function Quality() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // all | deficient | passing
 
-  const loadReports = async () => {
-    setLoading(true); setError(null);
+  const loadReports = async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
+    setError(null);
     try { const res = await getQualityReports(); setReports(res.data || []); }
     catch (err) { setError(getApiErrorMessage(err)); }
-    finally { setLoading(false); }
+    finally { if (showSpinner) setLoading(false); }
   };
 
   useEffect(() => { loadReports(); }, []);
+
+  useEffect(() => {
+    if (completionTick === handledTickRef.current) return;
+    handledTickRef.current = completionTick;
+    loadReports(false);
+  }, [completionTick]);
 
   const totalReports  = reports.length;
   const poorReports   = reports.filter((r) => (r.score || 0) < 55).length;
@@ -163,14 +173,14 @@ export default function Quality() {
                     cy="64"
                     r={radius}
                     className="transition-all duration-700 ease-out"
-                    stroke={avgScore >= 50 ? '#00d2ff' : '#ef4444'}
+                    stroke={avgScore >= 55 ? '#00d2ff' : '#ef4444'}
                     strokeWidth="8"
                     strokeDasharray={circumference}
                     strokeDashoffset={strokeDashoffset}
                     strokeLinecap="round"
                     fill="transparent"
                     style={{
-                      filter: avgScore >= 50 ? 'drop-shadow(0 0 6px rgba(0,210,255,0.6))' : 'drop-shadow(0 0 6px rgba(239,68,68,0.6))'
+                      filter: avgScore >= 55 ? 'drop-shadow(0 0 6px rgba(0,210,255,0.6))' : 'drop-shadow(0 0 6px rgba(239,68,68,0.6))'
                     }}
                   />
                 </svg>
@@ -233,8 +243,8 @@ export default function Quality() {
               <div className="space-y-1.5">
                 {[
                   { label: 'Optimal (>=80%)', count: excellentCount, pct: pctExcellent, dot: '#10b981' },
-                  { label: 'Adequate (50-79%)', count: goodCount, pct: pctGood, dot: '#00d2ff' },
-                  { label: 'Deficient (<50%)', count: poorCount, pct: pctPoor, dot: '#ef4444' }
+                  { label: 'Adequate (55-79%)', count: goodCount, pct: pctGood, dot: '#00d2ff' },
+                  { label: 'Deficient (<55%)', count: poorCount, pct: pctPoor, dot: '#ef4444' }
                 ].map(l => (
                   <div key={l.label} className="flex items-center justify-between text-[10px] font-mono">
                     <div className="flex items-center gap-1.5 text-slate-400">

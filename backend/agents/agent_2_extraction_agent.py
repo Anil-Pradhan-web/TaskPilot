@@ -57,8 +57,7 @@ BASE_HOURS_BY_TYPE = {
 class ExtractionAgent:
     """Stage 2: Pure deterministic NLP & rule-based task extractor (zero LLM)."""
 
-    def __init__(self, batch_size: int = 5):
-        self.batch_size = batch_size
+    def __init__(self):
         self._user_lookup, self._unique_first_names = self._load_user_directory()
 
     def _load_user_directory(self) -> tuple[dict[str, str], dict[str, str]]:

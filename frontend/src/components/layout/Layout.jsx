@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import PipelineExecutionOverlay from '../pipeline/PipelineExecutionOverlay';
 
 function Layout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -24,6 +25,8 @@ function Layout({ children }) {
           {children}
         </main>
       </div>
+
+      <PipelineExecutionOverlay />
     </div>
   );
 }

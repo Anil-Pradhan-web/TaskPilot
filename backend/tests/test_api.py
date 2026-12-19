@@ -150,6 +150,14 @@ def test_stage_7_tasks_crud_validation_and_workload(client_and_db):
     assert workload_resp.status_code == 200
     assert "developers" in workload_resp.json()["data"]
 
+    users_resp = client.get("/api/v1/users")
+    assert users_resp.status_code == 200
+    users_data = users_resp.json()["data"]
+    assert any(user["id"] == "user-001" and user.get("name") for user in users_data)
+
+    task_list = client.get("/api/v1/tasks").json()["data"]["tasks"]
+    assert all("priority_score" in task and "priority_rank" in task for task in task_list)
+
 
 def test_quality_reports_and_planner_and_custom_ingestion(client_and_db, monkeypatch):
     client, _ = client_and_db

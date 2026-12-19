@@ -10,9 +10,13 @@ const SLOT_CONFIG = {
 
 export default function TimeSlot({ slot }) {
   const typeLower = (slot.slot_type || slot.type || 'task').toLowerCase();
-  const cfg = SLOT_CONFIG[typeLower] || SLOT_CONFIG.task;
+  const baseCfg = SLOT_CONFIG[typeLower] || SLOT_CONFIG.task;
+  const isProtectedBuffer =
+    typeLower === 'buffer' && (slot.title || '').toLowerCase().includes('interrupt buffer');
+  const cfg = isProtectedBuffer ? { ...baseCfg, label: 'PROTECTED BUFFER' } : baseCfg;
   const SlotIcon = cfg.icon;
   const tags = slot.tags || (slot.priority_level ? [slot.priority_level] : []);
+  const hasParts = slot.part_total > 1 && slot.part_index;
 
   return (
     <div
@@ -41,6 +45,11 @@ export default function TimeSlot({ slot }) {
             >
               {cfg.label}
             </span>
+            {hasParts && (
+              <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono tracking-wider uppercase font-semibold bg-cyan-950/60 text-cyan-300 border border-cyan-800/40">
+                SESSION {slot.part_index}/{slot.part_total}
+              </span>
+            )}
             {slot.dnd_active && (
               <span
                 className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9px] font-mono tracking-wider uppercase font-semibold bg-rose-950/60 text-rose-400 border border-rose-800/40"

@@ -4,7 +4,9 @@
 
 # TaskPilot
 
-**Turn scattered work messages into one ranked, ready-to-do task list. No LLM needed.**
+**Turn scattered work messages into one ranked, ready-to-do task list — with zero LLM calls.**
+
+**Zero LLM** · **6 deterministic pipeline stages** · **17 backend tests passing** · **MIT licensed**
 
 [![CI](https://github.com/Anil-Pradhan-web/TaskPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Anil-Pradhan-web/TaskPilot/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
@@ -12,98 +14,115 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
 ![Zero LLM](https://img.shields.io/badge/LLM%20calls-zero-111827)
+![License](https://img.shields.io/badge/License-MIT-3DA639)
 
-[The Problem](#the-problem) · [Features](#features) · [How It Works](#how-it-works) · [Challenges](#challenges-and-how-i-solved-them) · [Quick Start](#quick-start) · [API](#api-overview) · [Tests](#testing) · [Limitations](#limitations)
+[Overview](#overview) · [Features](#features) · [Architecture](#architecture) · [How It Works](#how-it-works) · [Quick Start](#quick-start) · [API](#api-overview) · [Testing](#testing) · [Limitations](#limitations)
 
 </div>
 
 ---
 
-## The Problem
+## Overview
 
-Work for an engineer does not arrive as clean tickets.
+Engineering work does not arrive as clean tickets. It shows up as GitHub issues and PRs, Slack messages, customer emails, meeting notes, and calendar invitations. The result is usually duplicate tasks, missing owners, vague descriptions, and no clear answer to **what should be done first**.
 
-- A pull request waits on GitHub.
-- A teammate asks for help on Slack.
-- A customer problem arrives by email.
-- One useful line is hidden in meeting notes.
+**TaskPilot** collects work signals from every connected source into one workspace. It cleans and deduplicates them, checks their quality, ranks them with an explainable deterministic formula, and builds a realistic daily schedule around meetings and focus time.
 
-The result: duplicate tasks, missing owners, vague titles, and no clear order of what to do first.
+- **No API keys or model calls.** Every stage is rule-based and deterministic.
+- **Explainable rankings.** Every task carries a score breakdown and a readable rationale.
+- **End-to-end workflow.** From ingestion and fusion to prioritization, scheduling, incident injection, and task management in one web app.
+- **Atomic pipeline runs.** A failed stage rolls back its writes inside a database savepoint, so the workspace never ends up half-updated.
 
-**TaskPilot collects all of these into one backlog, cleans it up, ranks it, and plans your day around your meetings.**
+---
 
-> **Screenshots:** add 3-4 images here (Command Center, Priority Queue, Daily Planner, Incident Desk).
-> Example: `![Priority Queue](docs/images/priority.png)`
+## Why "Zero LLM"?
+
+TaskPilot deliberately avoids calling any AI model:
+
+- **Deterministic:** The same input produces the same output, which makes the system testable and repeatable.
+- **Explainable:** Every priority score and rank has a transparent reason list.
+- **Fast and free:** No model cost, no rate limits from an LLM provider, and no external AI dependency. The demo pipeline runs in under a second on a typical machine.
+- **Offline-friendly:** The core pipeline works with local files and SQLite.
+
+The `/health` endpoint reports `config.zero_llm: true`, and `backend/requirements.txt` contains no LLM or ML libraries. The trade-off is that rule-based extraction works best on English text and common work phrases; see [Limitations](#limitations).
 
 ---
 
 ## Features
 
-| Feature | What it does |
+| Area | What it does |
 |---|---|
-| **Many sources** | Reads GitHub, Slack, email, calendar, and meeting notes. Can also fetch live GitHub issues and PRs |
-| **Hidden task finder** | Finds tasks that nobody wrote as a ticket, such as "can you check the payment error?" in a Slack message |
-| **Duplicate merging** | Combines the same task coming from different places into one, and keeps links back to every source |
-| **Quality check** | Scores each task out of 100 on seven points and asks up to three questions about what is missing |
-| **Smart ranking** | Ranks tasks with a clear formula and explains why each task got its rank |
-| **Daily planner** | Builds a 09:00-18:00 plan around your meetings, with breaks and a safety buffer |
-| **Incident Desk** | Type `/inject P1: checkout returns 503` and the whole backlog re-ranks |
-| **Web app** | Six pages with dark/light theme, search, filters, and a report export |
+| **Multi-source ingestion** | Reads GitHub, Slack, email, calendar, and meeting-note data from the bundled demo dataset, plus custom events and live GitHub issue/PR import |
+| **Hidden task detection** | Extracts tasks that were never written as tickets, such as requests buried in Slack, email, or meeting notes |
+| **Duplicate fusion** | Merges the same task from different sources using TF-IDF similarity, title matching, shared IDs, and source links |
+| **Quality scoring** | Scores each task out of 100 across seven checks and surfaces missing information plus clarification questions |
+| **Explainable prioritization** | Ranks tasks with a weighted formula, urgency bands (`P0 Critical`, `P1 High`, `P2 Moderate`), and a readable explanation |
+| **Workload alerts** | Flags a developer as overloaded when they have more than 3 active tasks or more than 10 estimated hours |
+| **Daily planning** | Builds a 09:00–18:00 schedule around fixed meetings, protected buffer time, focus blocks, breaks, and overflow handling |
+| **Incident Desk** | Report an urgent incident from a structured form or `/inject` command; the incremental pipeline updates priorities and the schedule immediately |
+| **Task Directory** | Search, filter, sort, paginate, inspect details, and update task statuses from one place |
+| **Priority Queue** | Shows the backend-ranked backlog with P0/P1/P2 breakdown, score bars, assignee details, and an accessible evaluation modal |
+| **Workspace alerts** | Header notifications summarize pipeline status, overloads, active P0/P1 escalations, and the next scheduled or top-ranked task |
+| **Polished UI** | Six responsive pages, dark/light themes, keyboard-accessible controls and modals, stale-data preservation with retry banners, and report export |
+
+### Web App Pages
+
+| Page | Route | Purpose |
+|---|---|---|
+| **Command Center** | `/` | Workspace overview, pipeline status, key metrics, recent activity, and system brief export |
+| **Task Directory** | `/tasks` | Search across titles, descriptions, assignees, IDs, and platforms; filter by status/type/assignee/platform; sort and manage tasks |
+| **Task Health** | `/quality` | Inspect quality reports, scores, missing details, and clarification questions |
+| **Priority Queue** | `/priority` | View the ranked backlog, urgency spectrum, workload context, and rank explanations |
+| **Daily Planner** | `/planner` | Generate and inspect daily schedules and calendar plans |
+| **Incident Desk** | `/chat` | Inject urgent tasks with deadline/effort metadata and ask deterministic workspace questions |
 
 ---
 
-## Why "zero LLM"?
+## Architecture
 
-TaskPilot does **not** call any AI model. This was a choice, not a limit:
+```mermaid
+flowchart TB
+    UI["React 18 + Vite<br/>6 pages, shared constants and utilities"] -->|"HTTP / JSON"| API["FastAPI<br/>request IDs, optional API key, rate limits, CORS"]
+    API --> ORCH["Orchestrator<br/>runs 6 deterministic stages inside a savepoint"]
+    ORCH --> AGENTS["Rule-based pipeline<br/>ingestion, extraction, fusion, quality, priority, planning"]
+    ORCH --> DB[("SQLite<br/>events, tasks, quality, priorities, plans, runs")]
+    DATA[("data/*.json<br/>demo workspace sources")] --> ORCH
+    GH["GitHub REST API"] --> ORCH
+```
 
-- **Same input gives the same output.** Results can be repeated and tested.
-- **Every rank can be explained.** Each task shows the reasons behind its score.
-- **It is free and fast.** No API keys, no rate limits, no model cost. A full run on the demo data takes under half a second on my machine.
-- **It works offline.**
+**Backend:** Python 3.13, FastAPI, Pydantic 2, SQLAlchemy 2, SQLite (WAL mode locally), `httpx` for GitHub import, pytest.
 
-The `/health` endpoint reports `zero_llm: true`, and `requirements.txt` has no model packages.
+**Frontend:** React 18, Vite 5, Tailwind CSS, React Router, Axios, `react-markdown` + `remark-gfm`, Lucide icons.
 
-The trade-off: the rules work best on English text and common phrases. See [Limitations](#limitations).
+**Algorithms:** Python standard library only (`re`, `math`, `difflib`, `concurrent.futures`, SHA-256). No ML or LLM packages.
 
 ---
 
 ## How It Works
 
-### The six steps
+### The six deterministic stages
 
 ```mermaid
 flowchart LR
-    A["1. Ingest<br/>collect events"] --> B["2. Extract<br/>find tasks"]
+    A["1. Ingest<br/>collect signals"] --> B["2. Extract<br/>find tasks"]
     B --> C["3. Fuse<br/>merge duplicates"]
     C --> D["4. Quality<br/>score and question"]
-    D --> E["5. Prioritize<br/>rank tasks"]
+    D --> E["5. Prioritize<br/>rank backlog"]
     E --> F["6. Plan<br/>schedule the day"]
 ```
 
-| Step | Input | Output | Method |
+| Stage | Input | Output | Method |
 |---|---|---|---|
-| 1. Ingest | JSON files, custom events, GitHub API | Source events | Unique key `(source, source_id)` so the same event is never stored twice |
-| 2. Extract | Source events | Task candidates | Rules for action verbs, urgency words, deadlines. Slack, email, and meetings are checked for hidden tasks |
-| 3. Fuse | Candidates | Master tasks | TF-IDF similarity, title matching, and shared IDs (PR, Jira, incident, CVE) |
-| 4. Quality | Master tasks | Quality reports | Seven checks, each scored 0-100, then averaged |
-| 5. Prioritize | Tasks and quality | Ranked list | Weighted formula plus boosts and penalties |
-| 6. Plan | Ranked tasks and meetings | Daily plan | Interval scheduling in 15-minute steps |
+| **1. Ingest** | JSON demo files, custom events, GitHub API | Source events | Unique `(source, source_id)` key prevents duplicate ingestion; missing IDs receive a SHA-256-based ID |
+| **2. Extract** | Source events | Task candidates | Rules for action verbs, urgency, severity, deadlines, and owners; Slack, email, and meetings are scanned for hidden tasks |
+| **3. Fuse** | Task candidates | Master tasks | TF-IDF similarity, title matching, shared PR/Jira/incident/CVE IDs, and stricter thresholds when assignee or deadline differs |
+| **4. Quality** | Master tasks | Quality reports | Seven checks scored 0–100 and averaged; actionability labels include `actionable`, `needs_info`, and `blocked` |
+| **5. Prioritize** | Tasks and quality reports | Ranked priorities | Weighted score formula, deterministic boosts/penalties, workload calculation, and readable explanations |
+| **6. Plan** | Ranked tasks and meetings | Daily plan | 15-minute interval scheduling with fixed meetings, interrupt buffer, capped 2-hour focus sessions, recovery breaks, and deferred overflow |
 
-### Architecture
+### Ranking Formula
 
-```mermaid
-flowchart TB
-    UI["React 18 + Vite<br/>6 pages"] -->|"HTTP / JSON"| API["FastAPI<br/>request ID, optional API key, rate limits, CORS"]
-    API --> ORCH["Orchestrator<br/>runs the 6 steps"]
-    ORCH --> AGENTS["Rule-based stages<br/>extraction, fusion, quality, priority, planning"]
-    ORCH --> DB[("SQLite<br/>events, tasks, scores, plans, runs")]
-    DATA[("data/*.json")] --> ORCH
-    GH["GitHub REST API"] --> ORCH
-```
-
-### How a task gets its rank
-
-Each task gets a score out of 10 from seven weighted factors:
+Each task receives a score out of 10 from seven weighted factors:
 
 | Factor | Weight |
 |---|---:|
@@ -115,23 +134,33 @@ Each task gets a score out of 10 from seven weighted factors:
 | Business impact | 10% |
 | Task quality | 10% |
 
-Then:
+Adjustments applied after weighting:
+
 - Vague titles are multiplied by **0.55** and reporting-only work by **0.72**.
-- A blocked task gets **+1.5** (maximum 10).
-- Finished tasks get a fixed 1.0 so they sit at the bottom.
-- A developer is flagged as **overloaded** with more than 3 open tasks or more than 10 estimated hours.
+- Blocked tasks receive **+1.5**, capped at 10.
+- Completed tasks receive a fixed **1.0** and are ranked below active work.
+- A developer is flagged as **overloaded** when `open_tasks > 3` or `estimated_hours > 10.0`.
+- Urgency bands map from backend urgency and score thresholds: **P0 Critical** (score ≥ 8.5 / critical), **P1 High** (score ≥ 7.0 / high), and **P2 Moderate**.
 
-### The seven quality checks
+### The Seven Quality Checks
 
-Clear title · reproduction steps or scope · error logs · environment · expected behavior · severity clarity · ownership.
+Clear title · reproduction steps or scope · error logs or traces · environment details · expected behavior · severity clarity · ownership.
 
-A task is `actionable` (score 55 or more), `needs_info` (below 55), or `blocked`.
+A task is marked `actionable` at score 55 or above, `needs_info` below 55, or `blocked` when dependencies prevent progress.
+
+### Reliability and Safety
+
+- **Atomic pipeline:** Pipeline stages run inside a database `SAVEPOINT`; a failed stage rolls back its writes and records the failed run.
+- **Idempotent ingestion:** Unique event keys and generated fallback IDs keep repeated runs from doubling data.
+- **Input validation:** Noise titles such as "todo" or empty strings are rejected, numeric fields are clamped, and blank markers like `"none"` or `"null"` are normalized to `None`.
+- **API protection:** Optional constant-time API key check, per-IP sliding-window rate limits on expensive endpoints, request IDs on responses, and generic 500 messages.
+- **Workspace refresh integrity:** The frontend normalizes task statuses and platforms, guards stale async requests, and preserves the last good data with a retry banner when a background refresh fails.
 
 ---
 
 ## Demo Run Results
 
-One full run on the bundled demo data (fresh SQLite database, one run on my machine). These are sample numbers, not benchmarks.
+One full run on the bundled demo data with a fresh SQLite database. These are sample deterministic counts, not performance benchmarks.
 
 | Metric | Result |
 |---|---|
@@ -140,167 +169,249 @@ One full run on the bundled demo data (fresh SQLite database, one run on my mach
 | Master tasks after merging | 52 |
 | Average quality score | 66.3 / 100 |
 | Quality results | 44 actionable, 5 needs info, 3 blocked |
-| Full pipeline time | 392 ms |
+| Full pipeline time | ~0.4 s typical (under 0.5 s measured locally) |
 
----
-
-## Challenges and How I Solved Them
-
-These are the real problems behind the project and the choices I made.
-
-### 1. The same task shows up in five places
-**Problem:** A bug can appear as a GitHub issue, a Slack message, and an email, with different wording each time.
-**Solution:** I combine TF-IDF similarity, title matching, text overlap, and shared IDs like PR or incident numbers. If the assignee or deadline differs, the match threshold gets stricter. Every merged task keeps links back to its sources.
-
-### 2. Many tasks are never written as tasks
-**Problem:** "Can someone look at the checkout error before the demo?" is a task, but it is chat text.
-**Solution:** Rule-based extraction looks for action verbs, urgency words, severity words, and deadlines, and filters out "FYI" messages. The checks run in parallel across events.
-
-### 3. Rankings that nobody can explain
-**Problem:** A black-box score is hard to trust.
-**Solution:** A fixed weighted formula where every rank comes with a readable reason list.
-
-### 4. A failed run should not leave a broken database
-**Problem:** If step 4 crashes after steps 1-3 wrote data, the backlog is half updated.
-**Solution:** The orchestrator runs the pipeline inside a database `SAVEPOINT`. If a step fails, its writes are rolled back and the failed run is recorded. A test checks this by injecting a failure.
-
-### 5. Running the same input twice should not double the data
-**Problem:** Re-ingesting events can create duplicates.
-**Solution:** Every event has a unique `(source, source_id)` key. If there is no ID, a SHA-256-based one is generated.
-
-### 6. A realistic day plan
-**Problem:** Meetings are fixed, focus time is limited, and work always overflows.
-**Solution:** The planner protects meetings, reserves buffer time, caps focus blocks at 2 hours, adds short breaks, and returns tasks that do not fit as `overflow`. The load status is `healthy`, `moderate`, or `overloaded`.
-
-### 7. Messy or bad input
-**Problem:** Titles like "todo", empty strings, or values like `"none"` and `"null"` break pipelines.
-**Solution:** A validation layer rejects noise titles, clamps numbers to safe ranges, and turns blank markers into `None`.
-
-### 8. Protecting a simple API
-**Problem:** Open endpoints can be abused, even in a small project.
-**Solution:** Optional API key (constant-time comparison), per-IP rate limits on the expensive endpoints, request IDs on every response, and a generic 500 message so internals are not exposed.
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Backend | Python 3.13, FastAPI, Uvicorn, Pydantic 2 |
-| Database | SQLAlchemy 2, SQLite (WAL mode locally) |
-| Algorithms | Python standard library only (`re`, `math`, `difflib`, `concurrent.futures`, SHA-256). No ML or LLM packages |
-| Integrations | `httpx` for the GitHub REST API |
-| Frontend | React 18, Vite 5, Tailwind CSS, React Router, Axios, react-markdown |
-| Testing and CI | pytest, GitHub Actions |
+> Counts are deterministic across runs. Timing varies by machine; the reference measurement was taken on Windows with Python 3.13.
 
 ---
 
 ## Quick Start
 
-**You need:** Python (CI uses 3.13) and Node.js 24.
+### Requirements
 
-### Windows, one command
+- **Python** 3.13 (CI uses 3.13)
+- **Node.js** 24 with npm
 
-Run `start.bat`. It starts the backend and frontend and waits for the health check.
+### Windows: one command
 
-### Manual setup
+Run `start.bat` in the repository root. It starts the FastAPI backend on port 8000, waits for the health check, and starts the Vite frontend on port 5173. Default settings work without creating a `.env` file.
+
+### Manual Setup
 
 ```bash
-# Backend
+# Backend (terminal 1)
 cd backend
 python -m pip install -r requirements.txt
-cp .env.example .env
+cp .env.example .env        # macOS / Linux / Git Bash
+# Windows CMD: copy .env.example .env
+# Windows PowerShell: Copy-Item .env.example .env
 python -m uvicorn app.main:app --reload --port 8000
 
-# Frontend (new terminal)
+# Frontend (terminal 2)
 cd frontend
 npm install
 npm run dev
 ```
 
-| What | URL |
+| Service | URL |
 |---|---|
-| App | http://localhost:5173 |
-| API docs | http://localhost:8000/docs |
-| Health | http://localhost:8000/health |
+| Web app | http://localhost:5173 |
+| API docs (Swagger UI) | http://localhost:8000/docs |
+| Health check | http://localhost:8000/health |
 
-On first start, the app runs the pipeline on the demo data so you see results immediately.
+On first start, TaskPilot seeds the demo dataset and runs the pipeline automatically, so the workspace is populated immediately.
 
-### Main settings (`backend/.env`)
+### Environment Configuration
+
+#### Backend (`backend/.env`)
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./taskpilot.db` | Database |
-| `TASKPILOT_API_KEY` | empty | If set, `/api/v1/*` needs an `X-API-Key` header |
-| `CORS_ORIGINS` | localhost:5173, localhost:3000 | Allowed frontends |
-| `GITHUB_TOKEN` | empty | Higher rate limits for live GitHub import |
-| `TASKPILOT_AUTO_SEED` | `1` | Run the pipeline on the demo data at first start |
+| `APP_ENV` | `development` | Environment label: `development`, `test`, or `production` |
+| `DATABASE_URL` | `sqlite:///./taskpilot.db` | SQLAlchemy database connection string |
+| `TASKPILOT_API_KEY` | empty | If set, all `/api/v1/*` endpoints except `/api/v1/health` require the `X-API-Key` header |
+| `CORS_ORIGINS` | localhost + 127.0.0.1 on ports 5173 and 3000 | Comma-separated allowed frontend origins |
+| `RATE_LIMIT_CHAT_PER_MIN` | `30` | Per-IP chat requests per minute |
+| `RATE_LIMIT_PIPELINE_PER_MIN` | `10` | Per-IP pipeline runs per minute |
+| `TASKPILOT_AUTO_SEED` | `1` (`0` when `APP_ENV=test`) | Run the pipeline on demo data at startup when the database is empty |
+| `GITHUB_TOKEN` | empty | Optional token for higher GitHub API rate limits on live import |
+
+#### Frontend (optional `frontend/.env`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VITE_API_URL` | `http://localhost:8000` in dev, same origin in production | Base origin of the backend API |
+| `VITE_API_KEY` | empty | Sent as `X-API-Key` when the backend API key gate is enabled |
 
 ---
 
 ## API Overview
 
-Interactive docs are at `/docs`. Main endpoints:
+Interactive documentation is available at `/docs`. Responses use the standard envelope:
 
-| Method | Endpoint | What it does |
+```json
+{
+  "success": true,
+  "data": {},
+  "message": "OK"
+}
+```
+
+### Core Endpoints
+
+| Method | Endpoint | Purpose |
 |---|---|---|
+| `GET` | `/health` | Service/database health and zero-LLM config flags |
 | `POST` | `/api/v1/orchestrate/run` | Run the full pipeline in the background |
-| `GET` | `/api/v1/orchestrate/latest` | Latest run and summary numbers |
-| `POST` | `/api/v1/ingest/events` | Add custom events, optionally re-run the pipeline |
-| `POST` | `/api/v1/ingest/github` | Import issues and PRs from a repo |
-| `GET` | `/api/v1/tasks/ranked` | Ranked tasks with reasons |
-| `GET` | `/api/v1/tasks/{id}` | One task with quality, priority, and source links |
-| `POST` | `/api/v1/daily-plan` | Build a plan for a date |
-| `POST` | `/api/v1/chat` | Ask about the backlog, or `/inject` an urgent task |
+| `GET` | `/api/v1/orchestrate/status/{run_id}` | Poll a pipeline run's status and stage results |
+| `GET` | `/api/v1/orchestrate/latest` | Fetch the latest run summary |
+| `POST` | `/api/v1/ingest/events` | Add custom source events, optionally re-run the pipeline |
+| `POST` | `/api/v1/ingest/github` | Import issues and PRs from a GitHub repository |
+| `GET` | `/api/v1/tasks` | List tasks with optional `status`, `assignee`, and comma-separated `source` filters; includes `priority_score` and `priority_rank` |
+| `POST` | `/api/v1/tasks` | Create a task manually |
+| `GET` | `/api/v1/tasks/{id}` | Fetch one task with quality, priority breakdown, and context links |
+| `PATCH` | `/api/v1/tasks/{id}` | Update task fields |
+| `POST` | `/api/v1/tasks/{id}/status` | Update status (`open`, `in_progress`, `blocked`, `done`) and re-rank the backlog |
+| `GET` | `/api/v1/tasks/analytics/workload` | Developer workload entries and unassigned open-task count |
+| `GET` | `/api/v1/users` | Workspace user directory for assignee labels and filters |
+| `GET` | `/api/v1/tasks/ranked` | Ranked tasks with score breakdown, reasons, urgency, platforms, and rank |
+| `GET` | `/api/v1/quality/reports` | Quality reports with scores, missing info, and clarification questions |
+| `POST` | `/api/v1/daily-plan` | Generate a plan for a user and date |
+| `GET` | `/api/v1/daily-plan/{date}` | Read a date's daily plan |
+| `GET` | `/api/v1/daily-plans` | List dates that have saved plans |
+| `POST` | `/api/v1/chat` | Ask deterministic workspace questions or inject an urgent task |
 
-Example:
+Stage-level endpoints (`/api/v1/ingest`, `/api/v1/extract`, `/api/v1/fuse`, `/api/v1/quality/evaluate`, `/api/v1/prioritize`, and `/api/v1/planner/*`) are also available in `/docs`.
+
+### Example: Ask the Workspace
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/chat \
   -H "Content-Type: application/json" \
-  -d '{"message":"/inject P1 task: Payment checkout returns 503 on Safari"}'
+  -d '{"message":"Top priorities"}'
+```
+
+### Example: Inject an Urgent Incident
+
+```bash
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "Payment checkout returns 503 on Safari",
+    "mode": "inject",
+    "title": "Payment checkout returns 503 on Safari",
+    "source": "incident",
+    "priority": "critical",
+    "deadline": "2026-12-20",
+    "estimated_hours": 2.5,
+    "user_id": "user-001"
+  }'
+```
+
+The chat body also accepts free-form `/inject` commands such as `/inject P1: checkout returns 503`.
+
+### Health Response
+
+```json
+{
+  "status": "healthy",
+  "database": "connected",
+  "config": {
+    "pipeline_mode": "deterministic",
+    "llm_scope": "none",
+    "zero_llm": true,
+    "api_key_enabled": false
+  }
+}
+```
+
+---
+
+## Project Structure
+
+```text
+TaskPilot/
+├── backend/
+│   ├── app/
+│   │   ├── main.py              # FastAPI app, middleware, router wiring
+│   │   ├── config.py            # Environment and database settings
+│   │   ├── database.py          # SQLAlchemy engine and session setup
+│   │   ├── models/              # Source events, tasks, priorities, quality, plans, runs
+│   │   ├── schemas/             # Pydantic request/response models
+│   │   ├── routers/             # Orchestrator, ingest, extract, fuse, quality, prioritize, planner, tasks, chat, users
+│   │   └── services/            # Pipeline orchestration and stage services
+│   ├── agents/                  # Deterministic extraction, validation, fusion, quality, priority, planning
+│   ├── tests/                   # Accuracy, API, and end-to-end tests + golden dataset
+│   ├── requirements.txt
+│   └── .env.example
+├── frontend/
+│   ├── src/
+│   │   ├── pages/               # Dashboard, Tasks, Quality, Priority, Planner, ChatPage
+│   │   ├── components/          # Layout, dashboard, tasks, priority, quality, planner, common UI
+│   │   ├── constants/           # Shared priority, status, platform, workload, chat, pipeline config
+│   │   ├── context/             # Theme and live pipeline state
+│   │   ├── hooks/               # User directory hook
+│   │   ├── services/            # Axios API client and normalized errors
+│   │   └── utils/               # Date, format, task, plan, and notification helpers
+│   ├── public/logo.svg
+│   ├── vite.config.js
+│   └── package.json
+├── data/                        # Demo workspace JSON files (GitHub, Slack, email, calendar, meetings, users)
+├── api/index.py                 # Serverless entry point
+├── .github/workflows/ci.yml     # CI: backend tests + frontend production build
+├── start.bat                    # Windows one-command dev launcher
+├── LICENSE
+└── README.md
 ```
 
 ---
 
 ## Testing
 
+### Backend
+
 ```bash
 cd backend
 python -m pytest tests -q
 ```
 
-**14 tests**, all passing at the time of writing. Update this number when it changes.
+**17 tests passing** at the time of writing.
 
-| Test file | What it checks |
+| Test file | Coverage |
 |---|---|
-| `test_accuracy.py` | Extraction against a golden dataset. Recall, precision, urgency accuracy, and dedup accuracy must each be at least 85% |
-| `test_pipeline_e2e.py` | Stage order, rollback when a stage fails, scheduler behavior, handling of unusual input |
-| `test_api.py` | Health, errors, API key gate, rate limiting, task create/update, GitHub import (mocked), chat |
+| `tests/test_accuracy.py` | Golden-dataset extraction, validation, urgency, and deduplication accuracy thresholds |
+| `tests/test_pipeline_e2e.py` | Stage execution order, atomic savepoint rollback on failure, scheduler behavior, and unusual input handling |
+| `tests/test_api.py` | Health, error handling, API key gate, rate limiting, task CRUD/status/workload, ranked task fields, users directory, GitHub import (mocked), and chat injection |
 
-**CI** (GitHub Actions) runs the backend tests and a production build of the frontend on every push and pull request to `main`.
+### Frontend
+
+```bash
+cd frontend
+npm run build
+```
+
+This validates the production Vite bundle. There is currently no automated frontend test runner configured.
+
+### Continuous Integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on pushes and pull requests to `main`:
+
+- Backend: Python 3.13 bytecode compile check and the full pytest suite (`test_accuracy.py`, `test_pipeline_e2e.py`, `test_api.py`).
+- Frontend: Node.js 24 dependency install and production build (`npm ci && npm run build`).
 
 ---
 
 ## Limitations
 
-- **One workspace, no accounts.** There is only an optional shared API key.
-- **Rules, not meaning.** Unfamiliar wording and non-English text may be missed. This is the cost of having no LLM.
-- **SQLite only.** Serverless `/tmp` storage is temporary, and there are no migrations.
-- **Limited live connectors.** Only GitHub is fetched live. Slack, email, calendar, and meetings use demo files or the custom events API.
-- **Simple planning.** Fixed 09:00-18:00 day, no time zones. The multi-day planner ignores meetings.
-- **A full sync resets the demo data.** Manually added tasks are removed on the next full sync. Use the incremental paths to add tasks.
-- **No frontend tests.** CI only builds the frontend.
-- **Rate limits are in memory.** They reset on restart and are per process.
+- **Single workspace:** There are no user accounts or roles; only an optional shared API key protects the API.
+- **Rules, not semantic understanding:** Unfamiliar wording and non-English text may be missed. This is the cost of the zero-LLM design.
+- **SQLite only:** The project has no migration system, and serverless `/tmp` storage is temporary.
+- **Limited live connectors:** Only GitHub is fetched live. Slack, email, calendar, and meetings use demo files or the custom events API.
+- **Simple planning:** Fixed 09:00–18:00 workday with no time zones. Long tasks are split into labelled sessions; only tasks that fit the selected day are scheduled. Multi-day planning does not account for meetings. The planner uses the workspace backlog for the selected user's calendar rather than filtering strictly by task assignee.
+- **Full sync resets demo data:** Manually added tasks may be removed on the next full sync; use incremental injection/event paths when adding work.
+- **No frontend automated tests:** CI builds the frontend but does not run UI tests.
+- **In-memory rate limits:** Limits reset on restart and are tracked per process.
+
+---
 
 ## Next Steps
 
-- Deployment config and a durable database for multi-instance hosting
-- User accounts and roles
+- Deployment configuration and a durable database for multi-instance hosting
+- User accounts, authentication, and roles
 - Live connectors for Slack, email, calendar, and Jira
-- Larger golden dataset for the accuracy tests
-- Frontend tests and code splitting
-- Configurable work hours and time zones
+- Larger golden dataset and additional accuracy tests
+- Frontend tests and code splitting for the production bundle
+- Configurable work hours, holidays, and time zones
 
 ---
 

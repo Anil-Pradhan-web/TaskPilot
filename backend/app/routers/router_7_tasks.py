@@ -19,6 +19,14 @@ from app.services.agent_5_prioritization_service import PrioritizationService
 router = APIRouter(prefix="/api/v1", tags=["tasks"])
 logger = logging.getLogger("taskpilot.api")
 
+WORKLOAD_MAX_OPEN_TASKS = 3
+WORKLOAD_MAX_ESTIMATED_HOURS = 10.0
+COMPLETED_TASK_STATUSES = {"done", "completed", "closed"}
+
+
+def _is_completed_status(status: str | None) -> bool:
+    return (status or "open").strip().lower() in COMPLETED_TASK_STATUSES
+
 
 @router.get("/tasks", response_model=APIResponse)
 async def get_tasks(
@@ -37,6 +45,7 @@ async def get_tasks(
 
         source_map = _bulk_source_platforms(db)
         context_counts = _bulk_context_counts(db)
+        priority_map = _bulk_priority_scores(db)
 
         requested_sources = None
         if source:
@@ -48,7 +57,14 @@ async def get_tasks(
             if requested_sources is not None:
                 if not requested_sources & {p.lower() for p in platforms}:
                     continue
-            result.append(_task_summary(t, platforms, context_counts.get(t.id, 0)))
+            result.append(
+                _task_summary(
+                    t,
+                    platforms,
+                    context_counts.get(t.id, 0),
+                    priority_map.get(t.id),
+                )
+            )
 
         return APIResponse(success=True, data={"total": len(result), "tasks": result}, message="OK")
     except Exception as exc:
@@ -64,7 +80,7 @@ async def get_developer_workload(db: Session = Depends(get_db)):
         unassigned_open = 0
 
         for t in tasks:
-            if (t.status or "open").lower() == "done":
+            if _is_completed_status(t.status):
                 continue
             if not t.assignee:
                 unassigned_open += 1
@@ -85,7 +101,10 @@ async def get_developer_workload(db: Session = Depends(get_db)):
             entry["estimated_hours"] = round(entry["estimated_hours"] + float(t.estimated_hours or 1.0), 2)
 
         for entry in workload.values():
-            entry["overloaded"] = entry["open_tasks"] > 3 or entry["estimated_hours"] > 10.0
+            entry["overloaded"] = (
+                entry["open_tasks"] > WORKLOAD_MAX_OPEN_TASKS
+                or entry["estimated_hours"] > WORKLOAD_MAX_ESTIMATED_HOURS
+            )
 
         developers = sorted(workload.values(), key=lambda x: (x["open_tasks"], x["estimated_hours"]), reverse=True)
         return APIResponse(
@@ -177,7 +196,7 @@ def create_task(payload: TaskCreateRequest, db: Session = Depends(get_db)):
         return APIResponse(
             success=True,
             data={
-                "task": _task_summary(master, [source_name], 1),
+                "task": _task_summary(master, [source_name], 1, score),
                 "priority": {
                     "overall_score": score.overall_score,
                     "rank": score.rank,
@@ -229,7 +248,7 @@ async def get_task_detail(task_id: str, db: Session = Depends(get_db)):
                 )
 
         result = {
-            "task": _task_summary(task, platforms, len(links)),
+            "task": _task_summary(task, platforms, len(links), priority),
             "quality": {
                 "overall_score": quality.overall_score,
                 "actionability": quality.actionability,
@@ -282,9 +301,10 @@ def update_task(task_id: str, payload: TaskUpdateRequest, db: Session = Depends(
         PrioritizationService(db).prioritize_all(commit=False)
         db.commit()
         platforms = _source_platforms(db, task.id)
+        priority = db.query(PriorityScore).filter(PriorityScore.master_task_id == task.id).first()
         return APIResponse(
             success=True,
-            data={"task": _task_summary(task, platforms, _context_count(db, task.id))},
+            data={"task": _task_summary(task, platforms, _context_count(db, task.id), priority)},
             message="Task updated",
         )
     except HTTPException:
@@ -317,7 +337,12 @@ def update_task_status(task_id: str, payload: TaskStatusUpdate, db: Session = De
         raise HTTPException(status_code=500, detail="Failed to update task status")
 
 
-def _task_summary(task: MasterTask, platforms: list[str], context_count: int) -> dict:
+def _task_summary(
+    task: MasterTask,
+    platforms: list[str],
+    context_count: int,
+    priority: PriorityScore | None = None,
+) -> dict:
     return {
         "id": task.id,
         "title": task.title,
@@ -335,8 +360,14 @@ def _task_summary(task: MasterTask, platforms: list[str], context_count: int) ->
         "source_platforms": platforms,
         "context_count": context_count,
         "agent_summary": _agent_summary(task.source_count, platforms),
+        "priority_score": priority.overall_score if priority else None,
+        "priority_rank": priority.rank if priority else None,
         "created_at": task.created_at.isoformat() if task.created_at else None,
     }
+
+
+def _bulk_priority_scores(db: Session) -> dict[str, PriorityScore]:
+    return {score.master_task_id: score for score in db.query(PriorityScore).all()}
 
 
 def _bulk_source_platforms(db: Session) -> dict[str, list[str]]:

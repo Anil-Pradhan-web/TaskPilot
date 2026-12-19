@@ -343,6 +343,15 @@ textarea::placeholder {
   animation: fade-in-up 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes pipeline-scan {
+  0%   { transform: translateX(-120%); }
+  100% { transform: translateX(420%); }
+}
+
+.animate-pipeline-scan {
+  animation: pipeline-scan 1.35s linear infinite;
+}
+
 /* ═════════════════════════════════════════════════════════════════
    ENTERPRISE LIGHT MODE SPECIFICATION (WHITE VERSION)
    Clean, surgical, high-contrast aesthetics for daytime readability

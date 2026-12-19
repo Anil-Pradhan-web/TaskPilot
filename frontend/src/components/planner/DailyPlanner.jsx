@@ -35,16 +35,21 @@ export default function DailyPlanner({ plan, onSelectTask }) {
           {plan?.overflow_tasks?.length > 0 && (
             <div className="cockpit-card p-4 bg-[#0f172a] border border-[#1e293b]">
               <h3 className="text-xs font-semibold text-amber-400 font-mono uppercase tracking-wider mb-2.5">
-                Overflow / Deferred Work
+                Overflow / Deferred Work ({plan.overflow_tasks.length})
               </h3>
               <ul className="space-y-2">
                 {plan.overflow_tasks.slice(0, 5).map((item, idx) => (
-                  <li key={idx} className="text-xs text-slate-300 leading-relaxed">
+                  <li key={item.task_id || idx} className="text-xs text-slate-300 leading-relaxed">
                     <span className="font-medium text-white">{item.title}</span>
                     <span className="block text-[10px] text-slate-500 font-mono mt-0.5">{item.reason}</span>
                   </li>
                 ))}
               </ul>
+              {plan.overflow_tasks.length > 5 && (
+                <p className="mt-2 text-[10px] font-mono text-amber-400/80">
+                  +{plan.overflow_tasks.length - 5} more deferred task(s)
+                </p>
+              )}
             </div>
           )}
         </div>

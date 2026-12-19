@@ -18,7 +18,7 @@ frontend/dist/
 node_modules/
 dist/
 
-# Local databases and vector stores
+# Local databases
 *.db
 *.db-journal
 *.db-shm
@@ -27,9 +27,6 @@ dist/
 *.sqlite3-journal
 *.sqlite3
 backend/taskpilot.db
-backend/chroma_db/
-chroma_db/
-backend/data/fusion_cache.json
 
 # Environment configurations
 .env

@@ -6,12 +6,6 @@ class IngestRequest(BaseModel):
     sources: List[str] = ["github", "slack", "email", "calendar", "meetings"]
 
 
-class IngestResponse(BaseModel):
-    total_events: int
-    per_source: dict
-    new_events: int
-
-
 class ExternalEventIn(BaseModel):
     source: Literal["github", "jira", "slack", "email", "meeting", "calendar", "incident"] = "incident"
     source_id: Optional[str] = Field(default=None, max_length=120)

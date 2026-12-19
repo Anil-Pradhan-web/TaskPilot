@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   getPlan, getPlansList, generatePlan, getApiErrorMessage,
 } from '../services/api';
+import { usePipeline } from '../context/PipelineContext';
 import DailyPlanner from '../components/planner/DailyPlanner';
 import TaskDetail from '../components/tasks/TaskDetail';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import ErrorMessage from '../components/common/ErrorMessage';
 import {
-  Sparkles, ChevronLeft, ChevronRight, Calendar, X,
+  Sparkles, ChevronLeft, ChevronRight, Calendar, X, RefreshCw,
 } from 'lucide-react';
+import { DEFAULT_USER_ID, DEFAULT_BUFFER_HOURS } from '../constants/app';
 
 const MONTH_NAMES = [
   'January','February','March','April','May','June',
@@ -23,6 +25,8 @@ const getTodayStr = () => {
 };
 
 export default function Planner() {
+  const { completionTick } = usePipeline();
+  const handledTickRef = useRef(completionTick);
   const todayStr = getTodayStr();
   const [initY, initM] = todayStr.split('-').map(Number);
   const [currentYear, setCurrentYear] = useState(initY);
@@ -82,7 +86,11 @@ export default function Planner() {
   const handleGeneratePlan = async () => {
     setGenerating(true); setError(null);
     try {
-      await generatePlan({ user_id: 'user-001', date: selectedDate, buffer_hours: 1.0 });
+      await generatePlan({
+        user_id: DEFAULT_USER_ID,
+        date: selectedDate,
+        buffer_hours: DEFAULT_BUFFER_HOURS,
+      });
       await loadPlannedDates();
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -92,6 +100,12 @@ export default function Planner() {
   };
 
   useEffect(() => { loadPlannedDates(); }, []);
+
+  useEffect(() => {
+    if (completionTick === handledTickRef.current) return;
+    handledTickRef.current = completionTick;
+    loadPlannedDates();
+  }, [completionTick]);
 
   const handlePrevMonth = () => {
     if (currentMonth === 0) { setCurrentMonth(11); setCurrentYear(y => y - 1); }
@@ -118,8 +132,6 @@ export default function Planner() {
     : '';
   const hasPlan = (d) => plannedDates.includes(getDayFormatted(d));
 
-  const efficiencyPct = Math.min(100, 70 + plannedDates.length * 4);
-
   return (
     <>
       <div className="space-y-5 animate-fade-in-up">
@@ -140,13 +152,23 @@ export default function Planner() {
             </p>
           </div>
 
-          <button 
-            onClick={() => setShowRules(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono text-cyan-400 bg-cyan-950/60 border border-cyan-800/40 hover:bg-cyan-900/40 transition-all cursor-pointer shadow-[0_0_12px_rgba(0,210,255,0.15)] active:scale-95"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-            <span>SCHEDULE RULES</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleGeneratePlan}
+              disabled={generating}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono text-emerald-300 bg-emerald-950/50 border border-emerald-800/40 hover:bg-emerald-900/40 transition-all cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.12)] active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-emerald-300 ${generating ? 'animate-spin' : ''}`} />
+              <span>{generating ? 'BUILDING...' : 'REBUILD PLAN'}</span>
+            </button>
+            <button
+              onClick={() => setShowRules(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono text-cyan-400 bg-cyan-950/60 border border-cyan-800/40 hover:bg-cyan-900/40 transition-all cursor-pointer shadow-[0_0_12px_rgba(0,210,255,0.15)] active:scale-95"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+              <span>SCHEDULE RULES</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
@@ -346,19 +368,19 @@ export default function Planner() {
               <div className="space-y-3 text-xs text-slate-300">
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
                   <h4 className="font-semibold text-white mb-1">📅 Rule 1: Deep Focus Windows</h4>
-                  <p className="leading-relaxed text-slate-400">Priority coding work is grouped into uninterrupted focus blocks during available workday hours.</p>
+                  <p className="leading-relaxed text-slate-400">Open tasks are packed across 09:00-18:00 in 15-minute steps. Each focus session is capped at 2 hours, and long tasks can continue in labelled part sessions.</p>
                 </div>
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
-                  <h4 className="font-semibold text-white mb-1">🛡️ Rule 2: Protected Meetings</h4>
-                  <p className="leading-relaxed text-slate-400">Existing calendar meetings stay locked so tasks never double-book or overlap team calls.</p>
+                  <h4 className="font-semibold text-white mb-1">🛡️ Rule 2: Protected Meetings & Buffer</h4>
+                  <p className="leading-relaxed text-slate-400">Calendar meetings stay locked, and the 1-hour interrupt buffer is reserved as an explicit protected block so tasks never overlap commitments or safety time.</p>
                 </div>
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
-                  <h4 className="font-semibold text-white mb-1">☕ Rule 3: Mandatory Break Buffers</h4>
-                  <p className="leading-relaxed text-slate-400">Short 15-minute recovery breaks are reserved between heavy work sessions.</p>
+                  <h4 className="font-semibold text-white mb-1">☕ Rule 3: Recovery Breaks</h4>
+                  <p className="leading-relaxed text-slate-400">A 15-minute recovery break is inserted after heavy focus sessions whenever free time allows.</p>
                 </div>
                 <div className="p-3 bg-[#090d16] border border-[#1e293b] rounded">
-                  <h4 className="font-semibold text-white mb-1">🔄 Rule 4: Priority & Deadline Fit</h4>
-                  <p className="leading-relaxed text-slate-400">Highest-priority and nearest-deadline items fill open intervals first across upcoming workdays.</p>
+                  <h4 className="font-semibold text-white mb-1">🔄 Rule 4: Priority Fit & Blockers</h4>
+                  <p className="leading-relaxed text-slate-400">Highest-priority open tasks that fit today's remaining capacity are scheduled first. Blocked and done tasks stay out of focus slots, and tasks that do not fit are listed as deferred work.</p>
                 </div>
               </div>
             </div>

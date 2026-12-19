@@ -38,7 +38,6 @@ class MasterTask(Base):
     urgency = Column(String)
     source_count = Column(Integer, default=1)
     estimated_hours = Column(Float)
-    is_duplicate_of = Column(String)
     fusion_run_id = Column(String)
     created_at = Column(DateTime, default=datetime.utcnow)
 

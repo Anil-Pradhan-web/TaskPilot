@@ -1,7 +1,7 @@
 @echo off
 setlocal
 echo ============================================
-echo   TaskPilot AI - Starting Development Servers
+echo   TaskPilot - Starting Development Servers
 echo ============================================
 echo.
 

@@ -22,6 +22,7 @@ from app.routers import (
     router_6_planner as planner,
     router_7_tasks as tasks,
     router_8_chat as chat,
+    router_9_users as users,
 )
 
 
@@ -56,8 +57,8 @@ class SlidingWindowRateLimiter:
 rate_limiter = SlidingWindowRateLimiter(window_seconds=60)
 
 app = FastAPI(
-    title="TaskPilot AI",
-    description="Deterministic Multi-Stage Engineering Workflow Engine with Rule-Based Console",
+    title="TaskPilot",
+    description="Deterministic Zero-LLM Engineering Workflow Engine with Rule-Based Console",
     version="1.1.0",
 )
 app.state.rate_limiter = rate_limiter
@@ -153,6 +154,7 @@ app.include_router(planner.router)
 app.include_router(orchestrator.router)
 app.include_router(tasks.router)
 app.include_router(chat.router)
+app.include_router(users.router)
 
 
 @app.on_event("startup")
@@ -193,7 +195,7 @@ async def startup():
 
 @app.get("/")
 async def root():
-    return {"message": "TaskPilot AI API", "version": "1.1.0"}
+    return {"message": "TaskPilot API", "version": "1.1.0"}
 
 
 @app.get("/health")

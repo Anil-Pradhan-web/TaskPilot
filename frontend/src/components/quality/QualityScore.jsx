@@ -1,6 +1,6 @@
 export default function QualityScore({ score = 0 }) {
   const clamped = Math.max(0, Math.min(100, score));
-  const good = clamped >= 50;
+  const good = clamped >= 55;
 
   return (
     <div className="flex items-center gap-3">

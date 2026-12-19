@@ -1,19 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import {
-  Menu, Play, Loader2, CheckCircle2, XCircle, AlertTriangle,
+  Menu, Play, Loader2, CheckCircle2, XCircle,
   Search, Bell, Sun, Moon,
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { usePipeline } from '../../context/PipelineContext';
 import {
-  getApiErrorMessage,
-  runPipeline,
   getLatestPipelineRun,
   getTasks,
   getRankedTasks,
-  getPlan,
-  getPlansList,
+  getWorkloadAnalytics,
 } from '../../services/api';
+import { buildWorkspaceNotifications } from '../../utils/notifications';
+import { resolveTodayOrLatestPlan } from '../../utils/plans';
+import { getTodayStr } from '../../utils/date';
+import { NOTIFICATION_POLL_MS } from '../../constants/app';
 
 const PAGE_TITLES = {
   '/':         'Command Center',
@@ -30,10 +32,10 @@ export default function Header({ onMenuClick }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const [status, setStatus] = useState('idle'); // idle | loading | success | warning | error
-  const [notice, setNotice] = useState(null);
-  const [isPipelineRunning, setIsPipelineRunning] = useState(false);
-  const [prevRunStatus, setPrevRunStatus] = useState(null);
+  const { isRunning: isPipelineRunning, notice, startPipeline, completionTick } = usePipeline();
+  const handledTickRef = useRef(completionTick);
+  const requestIdRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const [searchVal, setSearchVal] = useState(searchParams.get('q') || '');
   const [notifications, setNotifications] = useState([]);
@@ -46,254 +48,68 @@ export default function Header({ onMenuClick }) {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    navigate(`/tasks?q=${encodeURIComponent(searchVal)}`);
+    const query = searchVal.trim();
+    navigate(query ? `/tasks?q=${encodeURIComponent(query)}` : '/tasks');
   };
 
   const loadNotifications = async () => {
-    let tasksList = [];
-    let rankedList = [];
-    let runInfo = null;
-
-    const [tasksRes, rankedRes, runRes] = await Promise.allSettled([
+    const requestId = ++requestIdRef.current;
+    const [tasksRes, rankedRes, runRes, workloadRes, planRes] = await Promise.allSettled([
       getTasks(),
       getRankedTasks(),
       getLatestPipelineRun(),
+      getWorkloadAnalytics(),
+      resolveTodayOrLatestPlan(getTodayStr()),
     ]);
 
-    if (tasksRes.status === 'fulfilled') tasksList = tasksRes.value.data || [];
-    if (rankedRes.status === 'fulfilled') rankedList = rankedRes.value.data || [];
-    if (runRes.status === 'fulfilled') runInfo = runRes.value.data || null;
+    if (requestId !== requestIdRef.current || !mountedRef.current) return;
 
-    const list = [];
+    const tasksList = tasksRes.status === 'fulfilled' ? tasksRes.value.data || [] : [];
+    const rankedList = rankedRes.status === 'fulfilled' ? rankedRes.value.data || [] : [];
+    const runInfo = runRes.status === 'fulfilled' ? runRes.value.data || null : null;
+    const workload = workloadRes.status === 'fulfilled' ? workloadRes.value.data || null : null;
+    const planResult = planRes.status === 'fulfilled' ? planRes.value : null;
 
-    // 1. Pipeline Status notification
-    if (runInfo?.latest_run) {
-      const runStatus = runInfo.latest_run.status;
-      const isSuccess = runStatus === 'completed';
-      const isRunning = runStatus === 'running';
-      list.push({
-        id: 'pipeline',
-        type: isSuccess ? 'success' : isRunning ? 'upcoming' : 'error',
-        title: `Pipeline ${isSuccess ? 'Completed' : isRunning ? 'Running' : 'Failed'}`,
-        desc: `Run ID: ${(runInfo.latest_run.run_id || runInfo.latest_run.id || '').substring(0, 8)}`,
-      });
-    }
-
-    // 2. Overload warnings (active tasks per assignee count > 5)
-    const assigneeCounts = {};
-    tasksList.forEach(t => {
-      if (t.assignee && t.status !== 'completed' && t.status !== 'done') {
-        assigneeCounts[t.assignee] = (assigneeCounts[t.assignee] || 0) + 1;
-      }
+    const list = buildWorkspaceNotifications({
+      tasks: tasksList,
+      rankedList,
+      runInfo,
+      workload,
+      plan: planResult?.plan || null,
+      planDate: planResult?.date || null,
     });
-    Object.entries(assigneeCounts).forEach(([name, count]) => {
-      if (count > 5) {
-        list.push({
-          id: `overload-${name}`,
-          type: 'warning',
-          title: `Developer Overload Alert`,
-          desc: `${name} has ${count} active tasks in progress`,
-        });
-      }
-    });
-
-    // 3. P1 Critical Alerts (overall_score >= 8.5)
-    tasksList.forEach(t => {
-      if (t.urgency === 'critical' || t.urgency === 'high') {
-        list.push({
-          id: `p1-${t.id}`,
-          type: 'critical',
-          title: `P1 Critical Escalation`,
-          desc: t.title,
-        });
-      }
-    });
-
-    // Helper to format today's date YYYY-MM-DD
-    const getTodayStr = () => {
-      const t = new Date();
-      return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
-    };
-
-    // 4. Next Upcoming Task from today's plan (or latest scheduled date)
-    let todayPlan = null;
-    try {
-      const planRes = await getPlan(getTodayStr());
-      if (planRes.data && !planRes.data.not_found) {
-        todayPlan = planRes.data;
-      } else {
-        const plansListRes = await getPlansList();
-        const dates = (plansListRes.data || []).slice().sort();
-        if (dates.length > 0) {
-          const latestRes = await getPlan(dates[dates.length - 1]);
-          if (latestRes.data && !latestRes.data.not_found) {
-            todayPlan = latestRes.data;
-          }
-        }
-      }
-    } catch (err) {
-      // Fallback silent
-    }
-
-    let foundUpcoming = false;
-    if (todayPlan) {
-      const slots = todayPlan.time_slots || todayPlan.time_blocks || [];
-      const taskSlots = slots.filter(s => s.slot_type === 'task' && s.task_id);
-      
-      if (taskSlots.length > 0) {
-        const now = new Date();
-        const currentMins = now.getHours() * 60 + now.getMinutes();
-
-        const parseTimeToMins = (timeStr) => {
-          if (!timeStr) return 0;
-          const [h, m] = timeStr.split(':').map(Number);
-          return h * 60 + m;
-        };
-
-        const upcomingSlots = taskSlots.filter(s => {
-          const startMins = parseTimeToMins(s.start_time);
-          const taskObj = tasksList.find(t => t.id === s.task_id);
-          const isCompleted = taskObj?.status === 'completed' || taskObj?.status === 'done';
-          return startMins > currentMins && !isCompleted;
-        });
-
-        upcomingSlots.sort((a, b) => parseTimeToMins(a.start_time) - parseTimeToMins(b.start_time));
-
-        if (upcomingSlots.length > 0) {
-          const nextSlot = upcomingSlots[0];
-          list.push({
-            id: `next-task-${nextSlot.task_id}`,
-            type: 'upcoming',
-            title: `Next Scheduled Task (${todayPlan.plan_date})`,
-            desc: `[${nextSlot.start_time}] ${nextSlot.title}`,
-          });
-          foundUpcoming = true;
-        } else {
-          const ongoingSlots = taskSlots.filter(s => {
-            const startMins = parseTimeToMins(s.start_time);
-            const endMins = parseTimeToMins(s.end_time);
-            const taskObj = tasksList.find(t => t.id === s.task_id);
-            const isCompleted = taskObj?.status === 'completed' || taskObj?.status === 'done';
-            return currentMins >= startMins && currentMins <= endMins && !isCompleted;
-          });
-          if (ongoingSlots.length > 0) {
-            list.push({
-              id: `next-task-${ongoingSlots[0].task_id}`,
-              type: 'upcoming',
-              title: `Current Active Task (${todayPlan.plan_date})`,
-              desc: `[${ongoingSlots[0].start_time} - ${ongoingSlots[0].end_time}] ${ongoingSlots[0].title}`,
-            });
-            foundUpcoming = true;
-          }
-        }
-      }
-    }
-
-    if (!foundUpcoming) {
-      const activeRanked = rankedList.filter(
-        (r) => r.status !== 'completed' && r.status !== 'done'
-      );
-      if (activeRanked.length > 0) {
-        list.push({
-          id: `next-priority-task-${activeRanked[0].task_id || activeRanked[0].id}`,
-          type: 'upcoming',
-          title: `Top Ranked Backlog Task (#${activeRanked[0].rank || 1})`,
-          desc: `${activeRanked[0].title} (${activeRanked[0].overall_score}/10)`,
-        });
-      } else if (tasksList.length > 0) {
-        const pendingTasks = tasksList.filter(t => t.status !== 'completed' && t.status !== 'done');
-        if (pendingTasks.length > 0) {
-          list.push({
-            id: `next-priority-task-${pendingTasks[0].id}`,
-            type: 'upcoming',
-            title: `Next Open Backlog Task`,
-            desc: pendingTasks[0].title,
-          });
-        }
-      }
-    }
-
     setNotifications(list);
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     loadNotifications();
-    const interval = setInterval(loadNotifications, 15000);
-    return () => clearInterval(interval);
+    const interval = setInterval(loadNotifications, NOTIFICATION_POLL_MS);
+    return () => {
+      mountedRef.current = false;
+      requestIdRef.current += 1;
+      clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    const checkPipelineStatus = async () => {
-      try {
-        const res = await getLatestPipelineRun();
-        const runInfo = res.data?.latest_run || null;
-        if (runInfo) {
-          const rawStatus = runInfo.status || 'idle';
-          const startedAtStr = runInfo.started_at;
-          const startedAt = startedAtStr
-            ? new Date(startedAtStr.endsWith('Z') ? startedAtStr : startedAtStr + 'Z')
-            : null;
-          const now = new Date();
-          const isStale = rawStatus === 'running' && startedAt && (now - startedAt > 5 * 60 * 1000);
+    if (completionTick === handledTickRef.current) return;
+    handledTickRef.current = completionTick;
+    loadNotifications();
+  }, [completionTick]);
 
-          const finalStatus = isStale ? 'failed' : rawStatus;
-          const isRunning = finalStatus === 'running';
-          setIsPipelineRunning(isRunning);
-
-          setPrevRunStatus((prev) => {
-            if (prev === 'running' && finalStatus === 'completed') {
-              setStatus('success');
-              setNotice('Pipeline execution completed successfully.');
-              setTimeout(() => { setStatus('idle'); setNotice(null); }, 10000);
-            } else if (prev === 'running' && finalStatus === 'failed') {
-              setStatus('error');
-              setNotice(isStale ? 'Pipeline run timed out.' : `Pipeline failed: ${runInfo.error || 'Unknown error'}`);
-              setTimeout(() => { setStatus('idle'); setNotice(null); }, 10000);
-            }
-            return finalStatus;
-          });
-        } else {
-          setIsPipelineRunning(false);
-          setPrevRunStatus('idle');
-        }
-      } catch (err) {
-        console.error('Failed to fetch pipeline status in Header', err);
-      }
-    };
-
-    checkPipelineStatus();
-    const interval = setInterval(checkPipelineStatus, 4000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const handleRunPipeline = async () => {
-    setStatus('loading');
-    setNotice(null);
-    try {
-      await runPipeline();
-      setPrevRunStatus('running');
-      setIsPipelineRunning(true);
-    } catch (err) {
-      const errMsg = getApiErrorMessage(err);
-      if (errMsg) {
-        setStatus('error');
-        setNotice(errMsg);
-        setTimeout(() => { setStatus('idle'); setNotice(null); }, 7000);
-      } else {
-        setStatus('idle');
-      }
-    }
+  const handleRunPipeline = () => {
+    if (!isPipelineRunning) startPipeline();
   };
 
   const pageTitle = PAGE_TITLES[location.pathname] || 'Dashboard';
 
-  const NoticeIcon = status === 'error' ? XCircle : status === 'warning' ? AlertTriangle : CheckCircle2;
-  const noticeClass =
-    status === 'error'
-      ? 'border-rose-500/30 bg-rose-950/90 text-rose-200'
-      : status === 'warning'
-        ? 'border-amber-500/30 bg-amber-950/90 text-amber-200'
-        : 'border-emerald-500/30 bg-emerald-950/90 text-emerald-200';
+  const noticeIsError = notice?.type === 'error';
+  const NoticeIcon = noticeIsError ? XCircle : CheckCircle2;
+  const noticeClass = noticeIsError
+    ? 'border-rose-500/30 bg-rose-950/90 text-rose-200'
+    : 'border-emerald-500/30 bg-emerald-950/90 text-emerald-200';
 
   return (
     <>
@@ -301,6 +117,7 @@ export default function Header({ onMenuClick }) {
         {/* Left: Mobile Toggle & Breadcrumbs */}
         <div className="flex items-center gap-3 min-w-0">
           <button
+            type="button"
             onClick={onMenuClick}
             className="rounded-md p-1.5 md:hidden text-slate-400 hover:text-white hover:bg-slate-800/50"
             aria-label="Toggle navigation menu"
@@ -340,10 +157,11 @@ export default function Header({ onMenuClick }) {
         >
           <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           <input
-            type="text"
+            type="search"
             value={searchVal}
             onChange={(e) => setSearchVal(e.target.value)}
             placeholder="Search tasks, assignees, or channels..."
+            aria-label="Search tasks"
             className="w-full bg-transparent border-0 outline-none text-xs text-slate-200 placeholder:text-slate-500"
           />
           <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.2 text-[9px] font-mono text-slate-400 bg-slate-800 border border-slate-700 rounded">
@@ -354,16 +172,14 @@ export default function Header({ onMenuClick }) {
         {/* Right: Actions */}
         <div className="flex items-center gap-2.5">
           {/* Status badge notice */}
-          {status === 'success' && notice && (
-            <span className="hidden lg:flex items-center gap-1.5 text-xs text-emerald-400 font-mono animate-fade-in-up">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate max-w-[180px]">{notice}</span>
-            </span>
-          )}
-          {status === 'error' && notice && (
-            <span className="hidden lg:flex items-center gap-1.5 text-xs text-rose-400 font-mono animate-fade-in-up">
-              <XCircle className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate max-w-[180px]">{notice}</span>
+          {notice && (
+            <span
+              className={`hidden lg:flex items-center gap-1.5 text-xs font-mono animate-fade-in-up ${
+                noticeIsError ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
+              <NoticeIcon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate max-w-[180px]">{notice.message}</span>
             </span>
           )}
 
@@ -385,9 +201,12 @@ export default function Header({ onMenuClick }) {
           {/* Notifications Trigger */}
           <div className="relative">
             <button
+              type="button"
               onClick={() => setShowNotifications(!showNotifications)}
               className="relative p-2 rounded-md bg-[#0f172a] border border-[#1e293b] text-slate-300 hover:text-white hover:border-slate-700 transition-colors"
               title="Workspace Alerts"
+              aria-label={`Workspace alerts (${notifications.length} active)`}
+              aria-expanded={showNotifications}
             >
               <Bell className="h-4 w-4" />
               {notifications.length > 0 && (
@@ -457,11 +276,12 @@ export default function Header({ onMenuClick }) {
 
           {/* Run Pipeline Primary CTA */}
           <button
+            type="button"
             onClick={handleRunPipeline}
-            disabled={status === 'loading' || isPipelineRunning}
+            disabled={isPipelineRunning}
             className="btn-primary inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md text-xs font-semibold text-white bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 border border-cyan-400/30 shadow-md shadow-cyan-600/20 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
           >
-            {status === 'loading' || isPipelineRunning ? (
+            {isPipelineRunning ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-white" />
                 <span className="font-mono text-[11px] uppercase tracking-wider">
@@ -479,12 +299,13 @@ export default function Header({ onMenuClick }) {
       </header>
 
       {/* Global Toast Notice */}
-      {notice && status !== 'loading' && (
+      {notice && (
         <div
+          role="status"
           className={`fixed right-4 top-16 z-50 flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-xl sm:max-w-md animate-fade-in-up ${noticeClass}`}
         >
           <NoticeIcon className="mt-0.5 h-4 w-4 shrink-0" />
-          <span className="leading-snug text-slate-100">{notice}</span>
+          <span className="leading-snug text-slate-100">{notice.message}</span>
         </div>
       )}
     </>
